@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Enforces Conventional Commits v1.0 format.
+# Pre-commit passes the commit-msg file as $1.
+#
+# Format: <type>(<scope>): <description>
+# Types: feat, fix, refactor, test, docs, chore, perf, style
+
+set -euo pipefail
+
+MSG_FILE="$1"
+
+if [ -z "$MSG_FILE" ]; then
+    echo "ERROR: No commit message file provided."
+    exit 1
+fi
+
+MSG=$(head -1 "$MSG_FILE")
+
+# Strip trailing whitespace
+MSG=$(echo "$MSG" | sed 's/[[:space:]]*$//')
+
+# Conventional commit regex
+PATTERN='^(feat|fix|refactor|test|docs|chore|perf|style)(\([a-zA-Z0-9_-]+\))?(!)?(: )(.+)$'
+
+if [[ ! "$MSG" =~ $PATTERN ]]; then
+    echo "ERROR: Commit message does not follow Conventional Commits format:"
+    echo ""
+    echo "  Expected: <type>(<scope>): <description>"
+    echo "  Got:      $MSG"
+    echo ""
+    echo "Valid types: feat, fix, refactor, test, docs, chore, perf, style"
+    echo "Example:    feat(granules): add Poisson disc sampling"
+    exit 1
+fi
+
+exit 0

@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Prevents direct commits to the main branch.
+# All commits must go through a feature branch.
+
+set -euo pipefail
+
+CURRENT_BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "unknown")
+
+if [[ "$CURRENT_BRANCH" == "main" ]]; then
+    echo "ERROR: Cannot commit directly to 'main'."
+    echo ""
+    echo "Create a feature branch first:"
+    echo "  git checkout -b feat/<your-branch-name>"
+    echo ""
+    echo "Then commit there and open a PR."
+    exit 1
+fi
+
+exit 0
