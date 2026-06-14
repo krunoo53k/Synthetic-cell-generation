@@ -43,8 +43,4 @@ def generate_perlin_noise(
         )
         noise = noise + octave_noise[:, 0] * amplitude * (1 - persistence) ** octave  # pyright: ignore[reportUnknownVariableType]
 
-    total_amplitude = amplitude * (1 - persistence) ** (octaves - 1)
-    if total_amplitude > 0:
-        noise = noise / total_amplitude  # pyright: ignore[reportUnknownVariableType]
-
     return noise  # pyright: ignore[reportUnknownVariableType]
