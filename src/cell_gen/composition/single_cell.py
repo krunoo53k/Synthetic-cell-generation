@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
+from scipy.ndimage import binary_fill_holes  # type: ignore[reportUnknownVariableType]
 
 from cell_gen.config import (
     CELL_RADIUS_UM,
@@ -59,11 +60,17 @@ def generate_single_cell(
         rng=rng,
     )
 
+    # Offset boundary to image center
+    cell_boundary[:, 0] += center_x
+    cell_boundary[:, 1] += center_y
+
     # --- Step 2: Create cell mask ---
     cell_mask = np.zeros((h, w), dtype=np.bool_)
     bx = cell_boundary[:, 0].astype(np.intp)
     by = cell_boundary[:, 1].astype(np.intp)
     cell_mask[by, bx] = True
+    filled = binary_fill_holes(cell_mask)  # type: ignore[reportUnknownVariableType]
+    cell_mask = np.asarray(filled, dtype=np.bool_) if filled is not None else cell_mask
 
     # --- Step 3: Generate nucleus ---
     nucleus_shapes = generate_nucleus_shape(
@@ -76,13 +83,14 @@ def generate_single_cell(
     nucleus_mask = np.zeros((h, w), dtype=np.bool_)
     if isinstance(nucleus_shapes, list):
         for lobe in nucleus_shapes:
-            lx = lobe[:, 0].astype(np.intp)
-            ly = lobe[:, 1].astype(np.intp)
+            lx = lobe[:, 0].astype(np.intp) + int(center_x)
+            ly = lobe[:, 1].astype(np.intp) + int(center_y)
             nucleus_mask[ly, lx] = True
     else:
-        lx = nucleus_shapes[:, 0].astype(np.intp)
-        ly = nucleus_shapes[:, 1].astype(np.intp)
+        lx = nucleus_shapes[:, 0].astype(np.intp) + int(center_x)
+        ly = nucleus_shapes[:, 1].astype(np.intp) + int(center_y)
         nucleus_mask[ly, lx] = True
+    nucleus_mask = binary_fill_holes(nucleus_mask).astype(np.bool_)  # type: ignore[reportUnknownVariableType, reportUnknownMemberType]
 
     # --- Step 5: Compose nucleus (chromatin + membrane) ---
     chromatin = generate_chromatin_texture(
