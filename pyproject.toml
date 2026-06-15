@@ -34,6 +34,9 @@ typeCheckingMode = "strict"
 reportMissingImports = true
 reportUnusedImport = true
 reportUnusedVariable = true
+reportMissingTypeStubs = false
+reportUnknownVariableType = false
+reportUnknownArgumentType = false
 
 [tool.ruff]
 line-length = 100

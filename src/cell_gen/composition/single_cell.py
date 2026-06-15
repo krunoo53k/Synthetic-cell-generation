@@ -190,6 +190,7 @@ def generate_single_cell(
         positions=granule_positions,
         wbc_type=wbc_type,
         rng=rng,
+        nucleus_mask=nucleus_mask,
     )
 
     # --- Step 10: Place and render vacuoles ---

@@ -31,10 +31,20 @@ def generate_chromatin_texture(
     params = CHROMATIN_PARAMS[wbc_type]
     h, w = nucleus_mask.shape
 
-    # Generate three layers of fractal noise at different scales
-    noise1 = _fractal_noise_layer(h, w, params.scale1, params.octaves1, rng)
-    noise2 = _fractal_noise_layer(h, w, params.scale2, params.octaves2, rng)
-    noise3 = _fractal_noise_layer(h, w, params.scale3, params.octaves3, rng)
+    # Find nucleus bounding box to generate noise at appropriate scale
+    coords = np.argwhere(nucleus_mask)
+    if len(coords) == 0:
+        return np.zeros((h, w, 3), dtype=np.uint8)
+
+    y_min, x_min = coords.min(axis=0)
+    y_max, x_max = coords.max(axis=0)
+    nuc_h = y_max - y_min + 1
+    nuc_w = x_max - x_min + 1
+
+    # Generate chromatin at nucleus bounding box size
+    noise1 = _fractal_noise_layer(nuc_h, nuc_w, params.scale1, params.octaves1, rng)
+    noise2 = _fractal_noise_layer(nuc_h, nuc_w, params.scale2, params.octaves2, rng)
+    noise3 = _fractal_noise_layer(nuc_h, nuc_w, params.scale3, params.octaves3, rng)
 
     # Combine with per-type weights
     combined = params.weight1 * noise1 + params.weight2 * noise2 + params.weight3 * noise3
@@ -47,11 +57,15 @@ def generate_chromatin_texture(
     dark = np.array(params.color_dark, dtype=np.uint8)
     light = np.array(params.color_light, dtype=np.uint8)
 
-    result = np.zeros((h, w, 3), dtype=np.uint8)
-    result[combined > params.threshold] = dark
-    result[combined <= params.threshold] = light
+    chromatin = np.zeros((nuc_h, nuc_w, 3), dtype=np.uint8)
+    chromatin[combined > params.threshold] = dark
+    chromatin[combined <= params.threshold] = light
 
-    # Zero out exterior
+    # Place chromatin into full-size result
+    result = np.zeros((h, w, 3), dtype=np.uint8)
+    result[y_min : y_max + 1, x_min : x_max + 1] = chromatin
+
+    # Zero out exterior (safety — should already be zero)
     result[~nucleus_mask] = 0
 
     return result
@@ -89,8 +103,10 @@ def _fractal_noise_layer(
         coarse = rng.standard_normal((grid_dim, grid_dim))  # pyright: ignore[reportUnknownArgumentType]
 
         # Zoom up to full image size using cubic interpolation
-        zoom_factor = min(height, width) / grid_dim
-        zoomed = zoom(coarse, zoom_factor, order=3)  # pyright: ignore[reportUnknownArgumentType,reportUnknownMemberType,reportUnknownVariableType]
+        # Use separate zoom factors for each dimension to handle rectangular regions
+        zoom_y = height / grid_dim
+        zoom_x = width / grid_dim
+        zoomed = zoom(coarse, (zoom_y, zoom_x), order=3)  # pyright: ignore[reportUnknownArgumentType,reportUnknownMemberType,reportUnknownVariableType]
         zoomed = np.asarray(zoomed, dtype=np.float64)  # pyright: ignore[reportUnknownArgumentType]
 
         # Crop to exact size (zoom can overshoot by 1 px)

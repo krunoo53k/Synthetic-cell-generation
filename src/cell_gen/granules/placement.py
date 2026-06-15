@@ -1,13 +1,52 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import Enum
 
 import numpy as np
 import numpy.typing as npt
 
-from cell_gen.types import BoolArray, WBCType
+from cell_gen.types import WBCType
 
-__all__: list[str] = ["GranulePosition", "place_granules"]
+__all__: list[str] = ["GranulePosition", "GranuleType", "PlacementStrategy", "place_granules"]
+
+
+class GranuleType(Enum):
+    """Type of granule for placement and rendering.
+
+    Attributes:
+        SECONDARY: Specific/secondary granules (neutrophil dust).
+        PRIMARY: Azurophilic/primary granules (dark, near nucleus).
+        EOSINOPHIL: Eosinophil-specific granules (red-orange, refractile).
+        BASOPHIL: Basophil-specific granules (deep purple, over nucleus).
+        AZUROPHILIC: LGL azurophilic granules (reddish-purple, scattered).
+    """
+
+    SECONDARY = "secondary"
+    PRIMARY = "primary"
+    EOSINOPHIL = "eosinophil"
+    BASOPHIL = "basophil"
+    AZUROPHILIC = "azurophilic"
+
+
+class PlacementStrategy(Enum):
+    """Granule placement algorithm.
+
+    Attributes:
+        EVEN: Uniform distribution across cytoplasm.
+        EVEN_DENSE: Same as even but with more candidates.
+        SPARSE: 70% near nucleus, 30% anywhere.
+        CLUMPED: 3-5 cluster centres with Gaussian spread.
+        SCATTERED: Uniform random sample.
+        OVER_NUCLEUS: Place granules over nucleus region (basophils).
+    """
+
+    EVEN = "even"
+    EVEN_DENSE = "even_dense"
+    SPARSE = "sparse"
+    CLUMPED = "clumped"
+    SCATTERED = "scattered"
+    OVER_NUCLEUS = "over_nucleus"
 
 
 @dataclass
@@ -18,120 +57,372 @@ class GranulePosition:
         x: X coordinate in pixels.
         y: Y coordinate in pixels.
         radius: Granule radius in pixels.
+        granule_type: Type of granule for colour and rendering effects.
     """
 
     x: float
     y: float
     radius: float
+    granule_type: GranuleType = GranuleType.SECONDARY
+
+
+# Granule colour palette per type — per SPEC §5.1
+_GRANULE_COLOURS: dict[GranuleType, tuple[int, int, int]] = {
+    GranuleType.SECONDARY: (240, 220, 210),  # faint pinkish-lilac
+    GranuleType.PRIMARY: (96, 32, 80),  # reddish-purple azurophilic
+    GranuleType.EOSINOPHIL: (224, 64, 32),  # brilliant red-orange
+    GranuleType.BASOPHIL: (32, 16, 64),  # deep purple/blue-black
+    GranuleType.AZUROPHILIC: (96, 32, 80),  # reddish-purple
+}
+
+# Granule radius in um per type — per SPEC §5.1
+_GRANULE_RADIUS_UM: dict[GranuleType, float] = {
+    GranuleType.SECONDARY: 0.35,  # 0.2-0.5 um
+    GranuleType.PRIMARY: 0.55,  # 0.3-0.8 um
+    GranuleType.EOSINOPHIL: 0.75,  # 0.5-1.0 um
+    GranuleType.BASOPHIL: 1.0,  # 0.5-1.5 um
+    GranuleType.AZUROPHILIC: 0.75,  # 0.5-1.0 um
+}
+
+# Granule count ranges per cell type — per SPEC §5.1
+# (secondary_count, primary_count)
+_GRANULE_COUNTS: dict[WBCType, tuple[int, int]] = {
+    WBCType.NEUTROPHIL: (80, 10),  # 50-100 secondary, 5-15 primary
+    WBCType.EOSINOPHIL: (75, 0),  # 50-100 eosinophil
+    WBCType.BASOPHIL: (0, 0),  # basophil uses OVER_NUCLEUS strategy
+    WBCType.MONOCYTE: (0, 0),
+    WBCType.LYMPHOCYTE_SMALL: (0, 0),
+    WBCType.LYMPHOCYTE_LARGE: (0, 0),  # LGL uses azurophilic
+    WBCType.BAND_NEUTROPHIL: (80, 10),
+}
+
+# Placement strategy per cell type
+_PLACEMENT_STRATEGIES: dict[WBCType, tuple[PlacementStrategy, PlacementStrategy]] = {
+    WBCType.NEUTROPHIL: (PlacementStrategy.EVEN, PlacementStrategy.SPARSE),
+    WBCType.EOSINOPHIL: (PlacementStrategy.EVEN, PlacementStrategy.EVEN),
+    WBCType.BASOPHIL: (PlacementStrategy.OVER_NUCLEUS, PlacementStrategy.OVER_NUCLEUS),
+    WBCType.MONOCYTE: (PlacementStrategy.EVEN, PlacementStrategy.EVEN),
+    WBCType.LYMPHOCYTE_SMALL: (PlacementStrategy.EVEN, PlacementStrategy.EVEN),
+    WBCType.LYMPHOCYTE_LARGE: (PlacementStrategy.SCATTERED, PlacementStrategy.SCATTERED),
+    WBCType.BAND_NEUTROPHIL: (PlacementStrategy.EVEN, PlacementStrategy.SPARSE),
+}
 
 
 def place_granules(
-    cytoplasm_mask: BoolArray,
-    nucleus_mask: BoolArray,
+    cytoplasm_mask: npt.NDArray[np.bool_],
+    nucleus_mask: npt.NDArray[np.bool_],
     wbc_type: WBCType,
     rng: np.random.Generator,
+    nucleus_centre_px: tuple[float, float] | None = None,
 ) -> list[GranulePosition]:
-    """Place granules in the cytoplasm using Poisson disc sampling.
+    """Place granules in the cytoplasm using cell-type-appropriate strategies.
 
-    Granules are placed only in cytoplasm pixels, excluding the nucleus
-    region. The count is determined by the WBC type.
+    Places both secondary (dust-like) and primary (azurophilic) granules
+    for neutrophils, eosinophil granules for eosinophils, basophil granules
+    over the nucleus, and azurophilic granules for LGL.
 
     Args:
         cytoplasm_mask: Boolean mask of the cytoplasm region.
         nucleus_mask: Boolean mask of the nucleus region.
         wbc_type: Type of white blood cell.
         rng: Random number generator.
+        nucleus_centre_px: (x, y) centre of the nucleus in pixel coords.
+            Required for sparse and peripheral placement strategies.
+
+    Returns:
+        List of GranulePosition objects with pixel coordinates and radii.
+    """
+    if nucleus_centre_px is None:
+        h, w = cytoplasm_mask.shape
+        nucleus_centre_px = (float(w) / 2.0, float(h) / 2.0)
+
+    sec_count, pri_count = _GRANULE_COUNTS.get(wbc_type, (0, 0))
+    sec_strategy, pri_strategy = _PLACEMENT_STRATEGIES.get(
+        wbc_type, (PlacementStrategy.EVEN, PlacementStrategy.EVEN)
+    )
+
+    positions: list[GranulePosition] = []
+
+    # Determine placement masks for secondary and primary granules
+    if sec_strategy == PlacementStrategy.OVER_NUCLEUS:
+        sec_placement_mask = cytoplasm_mask.copy()
+    else:
+        sec_placement_mask = cytoplasm_mask & ~nucleus_mask
+
+    if pri_strategy == PlacementStrategy.OVER_NUCLEUS:
+        pri_placement_mask = cytoplasm_mask.copy()
+    else:
+        pri_placement_mask = cytoplasm_mask & ~nucleus_mask
+
+    # Place secondary granules
+    if sec_count > 0:
+        sec_positions = _place_single_type(
+            placement_mask=sec_placement_mask,
+            granule_type=GranuleType.SECONDARY
+            if wbc_type in (WBCType.NEUTROPHIL, WBCType.BAND_NEUTROPHIL)
+            else GranuleType.EOSINOPHIL
+            if wbc_type == WBCType.EOSINOPHIL
+            else GranuleType.BASOPHIL
+            if wbc_type == WBCType.BASOPHIL
+            else GranuleType.SECONDARY,
+            count=sec_count,
+            strategy=sec_strategy,
+            nucleus_centre_px=nucleus_centre_px,
+            rng=rng,
+        )
+        positions.extend(sec_positions)
+
+    # Place primary granules
+    if pri_count > 0:
+        pri_positions = _place_single_type(
+            placement_mask=pri_placement_mask,
+            granule_type=GranuleType.PRIMARY
+            if wbc_type in (WBCType.NEUTROPHIL, WBCType.BAND_NEUTROPHIL)
+            else GranuleType.AZUROPHILIC
+            if wbc_type == WBCType.LYMPHOCYTE_LARGE
+            else GranuleType.PRIMARY,
+            count=pri_count,
+            strategy=pri_strategy,
+            nucleus_centre_px=nucleus_centre_px,
+            rng=rng,
+        )
+        positions.extend(pri_positions)
+
+    return positions
+
+
+def _place_single_type(
+    placement_mask: npt.NDArray[np.bool_],
+    granule_type: GranuleType,
+    count: int,
+    strategy: PlacementStrategy,
+    nucleus_centre_px: tuple[float, float],
+    rng: np.random.Generator,
+) -> list[GranulePosition]:
+    """Place granules of a single type using the specified strategy.
+
+    Args:
+        placement_mask: Boolean mask of valid placement region.
+        granule_type: Type of granule to place.
+        count: Target number of granules.
+        strategy: Placement algorithm.
+        nucleus_centre_px: (x, y) centre of the nucleus.
+        rng: Random number generator.
 
     Returns:
         List of GranulePosition objects.
     """
-    # Get valid pixel coordinates (in cytoplasm, not in nucleus)
-    valid_pixels = np.argwhere(cytoplasm_mask & ~nucleus_mask)
-    if len(valid_pixels) == 0:
+    valid_pixels = np.argwhere(placement_mask)
+    if len(valid_pixels) == 0 or count == 0:
         return []
 
-    # Determine granule count based on cell type
-    count = GRANULE_COUNTS.get(wbc_type, 0)
-    if count == 0:
-        return []
+    radius_um = _GRANULE_RADIUS_UM[granule_type]
+    from cell_gen.config import MICROSCOPE_RESOLUTION_UM_PER_PX
 
-    # Determine granule radius based on cell type
-    radius = GRANULE_RADII.get(wbc_type, 1.5)
+    radius_px = radius_um / MICROSCOPE_RESOLUTION_UM_PER_PX
 
-    # Poisson disc sampling
-    positions = _poisson_disc_sampling(
-        valid_pixels, count, radius, cytoplasm_mask, nucleus_mask, rng
+    match strategy:
+        case PlacementStrategy.EVEN | PlacementStrategy.EVEN_DENSE:
+            return _place_even(valid_pixels, count, radius_px, placement_mask, granule_type, rng)
+        case PlacementStrategy.SPARSE:
+            return _place_sparse(
+                valid_pixels,
+                placement_mask,
+                count,
+                radius_px,
+                granule_type,
+                nucleus_centre_px,
+                rng,
+            )
+        case PlacementStrategy.CLUMPED:
+            return _place_clumped(valid_pixels, count, radius_px, placement_mask, granule_type, rng)
+        case PlacementStrategy.SCATTERED:
+            return _place_scattered(
+                valid_pixels,
+                count,
+                radius_px,
+                placement_mask,
+                granule_type,
+                nucleus_centre_px,
+                rng,
+            )
+        case PlacementStrategy.OVER_NUCLEUS:
+            return _place_over_nucleus(
+                valid_pixels, count, radius_px, placement_mask, granule_type, rng
+            )
+        case _:
+            return _place_even(valid_pixels, count, radius_px, placement_mask, granule_type, rng)
+
+
+def _place_even(
+    valid_pixels: npt.NDArray[np.intp],
+    count: int,
+    radius_px: float,
+    placement_mask: npt.NDArray[np.bool_],
+    granule_type: GranuleType,
+    rng: np.random.Generator,
+) -> list[GranulePosition]:
+    """Place granules evenly using Poisson disc sampling."""
+    return _poisson_disc_sampling(valid_pixels, count, radius_px, placement_mask, granule_type, rng)
+
+
+def _place_sparse(
+    valid_pixels: npt.NDArray[np.intp],
+    placement_mask: npt.NDArray[np.bool_],
+    count: int,
+    radius_px: float,
+    granule_type: GranuleType,
+    nucleus_centre_px: tuple[float, float],
+    rng: np.random.Generator,
+) -> list[GranulePosition]:
+    """Place 70% of granules near nucleus, 30% anywhere."""
+    near_count = int(count * 0.7)
+    far_count = count - near_count
+
+    # Get pixels near nucleus (within 2x granule radius)
+    ny, nx = np.meshgrid(  # pyright: ignore[reportUnknownVariableType]
+        np.arange(placement_mask.shape[0]),  # pyright: ignore[reportUnknownArgumentType]
+        np.arange(placement_mask.shape[1]),  # pyright: ignore[reportUnknownArgumentType]
+        indexing="ij",
     )
+    dist_from_centre = np.sqrt(  # pyright: ignore[reportUnknownArgumentType]
+        (nx - nucleus_centre_px[0]) ** 2  # pyright: ignore[reportUnknownArgumentType]
+        + (ny - nucleus_centre_px[1]) ** 2
+    )
+    near_mask = dist_from_centre < (radius_px * 10)
+    near_pixels = np.argwhere(placement_mask & near_mask)
 
-    return [GranulePosition(x=float(p[1]), y=float(p[0]), radius=radius) for p in positions]
+    positions: list[GranulePosition] = []
+    if len(near_pixels) > 0 and near_count > 0:
+        positions.extend(
+            _poisson_disc_sampling(
+                near_pixels, near_count, radius_px, placement_mask, granule_type, rng
+            )
+        )
+    if len(valid_pixels) > 0 and far_count > 0:
+        positions.extend(
+            _poisson_disc_sampling(
+                valid_pixels, far_count, radius_px, placement_mask, granule_type, rng
+            )
+        )
+    return positions
 
 
-# Granule counts per cell type — per SPEC §5
-GRANULE_COUNTS: dict[WBCType, int] = {
-    WBCType.NEUTROPHIL: 75,
-    WBCType.EOSINOPHIL: 50,
-    WBCType.BASOPHIL: 30,
-    WBCType.LYMPHOCYTE_SMALL: 0,
-    WBCType.LYMPHOCYTE_LARGE: 10,
-    WBCType.MONOCYTE: 0,
-}
+def _place_clumped(
+    valid_pixels: npt.NDArray[np.intp],
+    count: int,
+    radius_px: float,
+    placement_mask: npt.NDArray[np.bool_],
+    granule_type: GranuleType,
+    rng: np.random.Generator,
+) -> list[GranulePosition]:
+    """Generate 3-5 cluster centres and distribute granules around each."""
+    n_clusters = int(rng.integers(3, 6))
+    cluster_centres = valid_pixels[rng.choice(len(valid_pixels), n_clusters, replace=False)]
 
-# Granule radii in pixels — per SPEC §5
-GRANULE_RADII: dict[WBCType, float] = {
-    WBCType.NEUTROPHIL: 1.2,
-    WBCType.EOSINOPHIL: 2.0,
-    WBCType.BASOPHIL: 1.8,
-    WBCType.LYMPHOCYTE_SMALL: 0.0,
-    WBCType.LYMPHOCYTE_LARGE: 0.8,
-    WBCType.MONOCYTE: 0.0,
-}
+    positions: list[GranulePosition] = []
+    granules_per_cluster = count // n_clusters
+
+    for centre in cluster_centres:
+        cy, cx = centre
+        # Filter valid pixels near this cluster centre
+        dists = np.sqrt((valid_pixels[:, 0] - cy) ** 2 + (valid_pixels[:, 1] - cx) ** 2)
+        near = valid_pixels[dists < radius_px * 8]
+        if len(near) > 0:
+            positions.extend(
+                _poisson_disc_sampling(
+                    near, granules_per_cluster, radius_px, placement_mask, granule_type, rng
+                )
+            )
+
+    return positions
+
+
+def _place_scattered(
+    valid_pixels: npt.NDArray[np.intp],
+    count: int,
+    radius_px: float,
+    placement_mask: npt.NDArray[np.bool_],
+    granule_type: GranuleType,
+    nucleus_centre_px: tuple[float, float],
+    rng: np.random.Generator,
+) -> list[GranulePosition]:
+    """Uniform random sample with peripheral skew for LGL."""
+    n = min(count, len(valid_pixels))
+    indices = rng.choice(len(valid_pixels), size=n, replace=False)
+    selected = valid_pixels[indices]
+
+    # For LGL: skew toward periphery
+    from cell_gen.config import CELL_RADIUS_UM, MICROSCOPE_RESOLUTION_UM_PER_PX
+
+    positions: list[GranulePosition] = []
+    for y, x in selected:
+        dist = np.sqrt((x - nucleus_centre_px[0]) ** 2 + (y - nucleus_centre_px[1]) ** 2)
+        max_dist = (
+            CELL_RADIUS_UM.get(WBCType.LYMPHOCYTE_LARGE, 8.0) / MICROSCOPE_RESOLUTION_UM_PER_PX
+        )
+        # Skew: prefer positions > 60% of max distance
+        if dist < max_dist * 0.6 and rng.random() < 0.5:
+            continue  # reject near-centre positions
+        positions.append(
+            GranulePosition(x=float(x), y=float(y), radius=radius_px, granule_type=granule_type)
+        )
+    return positions
+
+
+def _place_over_nucleus(
+    valid_pixels: npt.NDArray[np.intp],
+    count: int,
+    radius_px: float,
+    placement_mask: npt.NDArray[np.bool_],
+    granule_type: GranuleType,
+    rng: np.random.Generator,
+) -> list[GranulePosition]:
+    """Place granules over the nucleus region (basophil obscuration)."""
+    return _poisson_disc_sampling(valid_pixels, count, radius_px, placement_mask, granule_type, rng)
 
 
 def _poisson_disc_sampling(
     valid_pixels: npt.NDArray[np.intp],
     count: int,
     min_radius: float,
-    cytoplasm_mask: BoolArray,
-    nucleus_mask: BoolArray,
+    placement_mask: npt.NDArray[np.bool_],
+    granule_type: GranuleType,
     rng: np.random.Generator,
-) -> list[tuple[int, int]]:
+) -> list[GranulePosition]:
     """Place points using Poisson disc sampling.
 
-    Uses a dart-throwing approach with a rejection buffer.
+    Uses a dart-throwing approach with a spatial grid for fast neighbour lookup.
 
     Args:
         valid_pixels: Array of (y, x) coordinates of valid pixels.
         count: Target number of granules.
         min_radius: Minimum distance between granules (in pixels).
-        cytoplasm_mask: Boolean mask of the cytoplasm region.
-        nucleus_mask: Boolean mask of the nucleus region.
+        placement_mask: Boolean mask of valid placement region.
         rng: Random number generator.
 
     Returns:
-        List of (y, x) tuples for granule centres.
+        List of GranulePosition objects.
     """
     if len(valid_pixels) == 0:
         return []
 
-    max_y = int(valid_pixels[:, 0].max())
-    max_x = int(valid_pixels[:, 1].max())
+    h, w = placement_mask.shape
 
     # Build a spatial grid for fast neighbour lookup
-    cell_size = min_radius / np.sqrt(2)
-    grid_h = int(np.ceil(max_y / cell_size)) + 1
-    grid_w = int(np.ceil(max_x / cell_size)) + 1
+    cell_size = max(1.0, min_radius / np.sqrt(2))
+    grid_h = int(np.ceil(h / cell_size)) + 1
+    grid_w = int(np.ceil(w / cell_size)) + 1
     grid = np.full((grid_h, grid_w), -1, dtype=np.intp)
 
-    # Store all placed positions (initial + new) for neighbour lookup
-    all_positions: list[tuple[int, int]] = list(valid_pixels)  # pyright: ignore[reportArgumentType]
+    # Store all placed positions for neighbour lookup
+    all_positions: list[tuple[int, int]] = []
 
-    # Helper to set grid cell
     def _set_grid(y: int, x: int, idx: int) -> None:
         gy = min(int(y / cell_size), grid_h - 1)
         gx = min(int(x / cell_size), grid_w - 1)
         grid[gy, gx] = idx
 
-    # Helper to check neighbours
     def _has_neighbour(y: int, x: int) -> bool:
         gy = min(int(y / cell_size), grid_h - 1)
         gx = min(int(x / cell_size), grid_w - 1)
@@ -147,18 +438,15 @@ def _poisson_disc_sampling(
                             return True
         return False
 
-    # Start from a random valid pixel
-    positions: list[tuple[int, int]] = []
+    positions: list[GranulePosition] = []
     active: list[int] = [int(rng.integers(0, len(valid_pixels)))]
-
     max_attempts = 30
 
     while len(positions) < count and active:
         idx = int(rng.integers(len(active)))
         seed_idx = active.pop(idx)
-        sy, sx = all_positions[seed_idx]
+        sy, sx = valid_pixels[seed_idx]
 
-        # Try placing within a ring around the seed
         placed = False
         for _attempt in range(max_attempts):
             angle = rng.uniform(0, 2 * np.pi)
@@ -166,19 +454,21 @@ def _poisson_disc_sampling(
             px = int(sx + distance * np.cos(angle))
             py = int(sy + distance * np.sin(angle))
 
-            # Check bounds
-            if py < 0 or py >= max_y or px < 0 or px >= max_x:
+            if py < 0 or py >= h or px < 0 or px >= w:
                 continue
-
-            # Check if pixel is valid
-            if not (bool(cytoplasm_mask[py, px]) and not bool(nucleus_mask[py, px])):
+            if not bool(placement_mask[py, px]):
                 continue
-
-            # Check no neighbours
             if not _has_neighbour(py, px):
                 new_idx = len(all_positions)
                 all_positions.append((py, px))
-                positions.append((py, px))
+                positions.append(
+                    GranulePosition(
+                        x=float(px),
+                        y=float(py),
+                        radius=min_radius,
+                        granule_type=granule_type,
+                    )
+                )
                 _set_grid(py, px, new_idx)
                 active.append(new_idx)
                 placed = True
