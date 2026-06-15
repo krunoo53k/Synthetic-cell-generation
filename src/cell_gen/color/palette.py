@@ -51,6 +51,11 @@ CELL_PALETTE: Final[dict[WBCType, dict[str, RGB]]] = {
         "nucleus": (48, 16, 64),
         "azurophilic_granules": (96, 32, 80),
     },
+    WBCType.BAND_NEUTROPHIL: {
+        "cytoplasm": (245, 208, 160),
+        "nucleus": (74, 32, 96),
+        "azurophilic_granules": (96, 32, 80),
+    },
 }
 
 # Granule colours per cell type — per SPEC §5
@@ -61,6 +66,7 @@ GRANULE_PALETTE: Final[dict[WBCType, RGB]] = {
     WBCType.LYMPHOCYTE_SMALL: (160, 90, 50),
     WBCType.LYMPHOCYTE_LARGE: (160, 90, 50),
     WBCType.MONOCYTE: (160, 90, 50),
+    WBCType.BAND_NEUTROPHIL: (160, 90, 50),
 }
 
 # Default cytoplasm base colour for vacuoles — per SPEC §6
