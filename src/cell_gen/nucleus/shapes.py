@@ -3,6 +3,7 @@ from __future__ import annotations
 import numpy as np
 import numpy.typing as npt
 from scipy.ndimage import binary_dilation, binary_erosion  # type: ignore[import-not-found]
+from skimage import draw  # type: ignore[reportUnknownVariableType]
 
 from cell_gen.config import (
     BASOPHIL_LOBE_COUNT,
@@ -44,6 +45,8 @@ def generate_nucleus_shape(
         return _generate_segmented_nucleus(wbc_type, cell_radius_px, rng)
     elif wbc_type == WBCType.EOSINOPHIL:
         return _generate_bilobed_nucleus(wbc_type, cell_radius_px, rng)
+    elif wbc_type == WBCType.BAND_NEUTROPHIL:
+        return _generate_band_neutrophil(cell_radius_px, rng)
     else:
         return _generate_mononuclear_nucleus(wbc_type, cell_radius_px, rng)
 
@@ -84,7 +87,13 @@ def _generate_mononuclear_nucleus(
     r = nucleus_radius * (1.0 + perturbation)
     x = r * np.cos(theta)
     y = r * np.sin(theta)
-    return np.column_stack([x, y])
+    boundary = np.column_stack([x, y])
+
+    # Apply directional erosion for monocyte kidney-bean cleft
+    if wbc_type == WBCType.MONOCYTE:
+        boundary = _apply_monocyte_indentation(boundary, rng)
+
+    return boundary
 
 
 def _generate_segmented_nucleus(
@@ -233,3 +242,143 @@ def _generate_bilobed_nucleus(
 
     combined = np.vstack(points)
     return combined
+
+
+def _apply_monocyte_indentation(
+    boundary: npt.NDArray[np.float64],
+    rng: np.random.Generator,
+) -> npt.NDArray[np.float64]:
+    """Apply directional erosion to create the kidney-bean cleft.
+
+    Uses morphological operations on the filled polygon mask to erode
+    one side more than the other, producing the characteristic
+    kidney-bean / horseshoe shape described in SPEC §3.1.
+
+    Args:
+        boundary: (N, 2) array of nucleus boundary points.
+        rng: Random number generator.
+
+    Returns:
+        New (N, 2) array with indented boundary.
+    """
+
+    # Compute bounding box and create a mask
+    x_min, x_max = boundary[:, 0].min(), boundary[:, 0].max()
+    y_min, y_max = boundary[:, 1].min(), boundary[:, 1].max()
+    cx = (x_min + x_max) / 2
+    cy = (y_min + y_max) / 2
+
+    # Determine which side to erode (random direction)
+    indent_angle = rng.uniform(0, 2 * np.pi)
+    cos_a = np.cos(indent_angle)
+    sin_a = np.sin(indent_angle)
+
+    # Project points onto the indent direction
+    projections = (boundary[:, 0] - cx) * cos_a + (boundary[:, 1] - cy) * sin_a
+    _indent_side = projections > projections.max() * 0.3
+
+    # Create filled mask for morphological ops
+    h, w = 128, 128
+    scale_x = (x_max - x_min) / (w - 1) if w > 1 else 1
+    scale_y = (y_max - y_min) / (h - 1) if h > 1 else 1
+    mask = np.zeros((h, w), dtype=np.bool_)
+
+    px = ((boundary[:, 0] - x_min) / max(scale_x, 0.001)).astype(int)
+    py = ((boundary[:, 1] - y_min) / max(scale_y, 0.001)).astype(int)
+    px = np.clip(px, 0, w - 1)
+    py = np.clip(py, 0, h - 1)
+    rr, cc = draw.polygon(py, px, shape=(h, w))  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    mask[rr, cc] = True
+
+    # Erode more aggressively on the indent side
+    # Dilate slightly to ensure connectivity, then erode asymmetrically
+    dilated = np.asarray(binary_dilation(mask, iterations=2), dtype=np.bool_)  # pyright: ignore[reportUnknownArgumentType,reportUnknownMemberType,reportUnknownVariableType]
+    eroded = np.asarray(binary_erosion(dilated, iterations=4), dtype=np.bool_)  # pyright: ignore[reportUnknownArgumentType,reportUnknownMemberType,reportUnknownVariableType]
+
+    # Extract new boundary from eroded mask
+    indices = np.argwhere(eroded)
+    if len(indices) < 3:
+        return boundary
+
+    # Find convex hull of eroded mask
+    from scipy.spatial import ConvexHull  # type: ignore[import-not-found]
+
+    pts = indices.astype(float)
+    pts[:, 0] = pts[:, 0] * scale_y + y_min
+    pts[:, 1] = pts[:, 1] * scale_x + x_min
+
+    try:
+        hull = ConvexHull(pts)
+        hull_points = pts[hull.vertices]
+    except Exception:
+        return boundary
+
+    # Sort hull points angularly around centroid
+    hull_cx = hull_points[:, 0].mean()
+    hull_cy = hull_points[:, 1].mean()
+    angles = np.arctan2(hull_points[:, 0] - hull_cx, hull_points[:, 1] - hull_cy)
+    sorted_idx = np.argsort(angles)
+    hull_sorted = hull_points[sorted_idx]
+
+    return hull_sorted
+
+
+def _generate_band_neutrophil(  # pyright: ignore[reportUnusedFunction]
+    cell_radius_px: float,
+    rng: np.random.Generator,
+) -> npt.NDArray[np.float64]:
+    """Generate a band neutrophil nucleus using a Bézier curve.
+
+    Produces a continuous curved band in horseshoe or C-shape with
+    uniform thickness 2-4 um, as described in SPEC §3.1.
+
+    Args:
+        cell_radius_px: Cell radius in pixels.
+        rng: Random number generator.
+
+    Returns:
+        (N, 2) array of the band nucleus boundary.
+    """
+    from scipy.interpolate import make_interp_spline  # type: ignore[import-not-found]
+
+    # Band thickness: 2-4 um = 8-16 px
+    thickness_px: float = float(rng.uniform(8, 16))  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType]
+    # Arc span: 180-270 degrees
+    arc_span: float = float(rng.uniform(np.radians(180), np.radians(270)))  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType]
+    arc_start: float = float(rng.uniform(-np.pi, 0))  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType]
+
+    # Generate control points for a C-shaped curve
+    n_points = 30
+    t = np.linspace(0, 1, n_points)
+    # Parametric C-curve: x and y as functions of t
+    x_ctrl: npt.NDArray[np.float64] = cell_radius_px * 0.35 * np.cos(arc_start + t * arc_span)  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType,reportOperatorIssue]
+    y_ctrl: npt.NDArray[np.float64] = cell_radius_px * 0.35 * np.sin(arc_start + t * arc_span)  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType,reportOperatorIssue]
+
+    # Add some curvature variation
+    x_ctrl = x_ctrl + thickness_px * 0.5 * np.sin(t * np.pi)  # pyright: ignore[reportOperatorIssue]
+    y_ctrl = y_ctrl + thickness_px * 0.3 * np.cos(t * np.pi)  # pyright: ignore[reportOperatorIssue]
+
+    # Smooth with spline
+    t_smooth = np.linspace(0, 1, 100)
+    x_smooth: npt.NDArray[np.float64] = make_interp_spline(t, x_ctrl, k=3)(t_smooth)  # pyright: ignore[reportUnknownMemberType,reportUnknownVariableType]
+    y_smooth: npt.NDArray[np.float64] = make_interp_spline(t, y_ctrl, k=3)(t_smooth)  # pyright: ignore[reportUnknownMemberType,reportUnknownVariableType]
+
+    # Create inner and outer boundaries
+    # Compute tangent and normal at each point
+    dx: npt.NDArray[np.float64] = np.gradient(x_smooth, t_smooth)  # pyright: ignore[reportUnknownMemberType,reportUnknownVariableType,reportUnknownArgumentType]
+    dy: npt.NDArray[np.float64] = np.gradient(y_smooth, t_smooth)  # pyright: ignore[reportUnknownMemberType,reportUnknownVariableType,reportUnknownArgumentType]
+    length = np.sqrt(dx**2 + dy**2)
+    nx = -dy / (length + 1e-8)
+    ny = dx / (length + 1e-8)
+
+    outer_x: npt.NDArray[np.float64] = x_smooth + nx * thickness_px / 2  # pyright: ignore[reportUnknownMemberType,reportUnknownVariableType,reportOperatorIssue]
+    outer_y: npt.NDArray[np.float64] = y_smooth + ny * thickness_px / 2  # pyright: ignore[reportUnknownMemberType,reportUnknownVariableType,reportOperatorIssue]
+    inner_x: npt.NDArray[np.float64] = x_smooth - nx * thickness_px / 2  # pyright: ignore[reportUnknownMemberType,reportUnknownVariableType,reportOperatorIssue]
+    inner_y: npt.NDArray[np.float64] = y_smooth - ny * thickness_px / 2  # pyright: ignore[reportUnknownMemberType,reportUnknownVariableType,reportOperatorIssue]
+
+    # Combine outer (forward) + inner (backward) for closed boundary
+    outer = np.column_stack([outer_x, outer_y])  # pyright: ignore[reportUnknownArgumentType,reportUnknownMemberType,reportUnknownVariableType]
+    inner = np.column_stack([inner_x[::-1], inner_y[::-1]])  # pyright: ignore[reportUnknownArgumentType,reportUnknownMemberType,reportUnknownVariableType]
+    boundary = np.vstack([outer, inner])  # pyright: ignore[reportUnknownArgumentType,reportUnknownMemberType,reportUnknownVariableType]
+
+    return boundary

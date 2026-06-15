@@ -37,6 +37,7 @@ PERTURBATION_COEFFICIENTS: Final[dict[WBCType, list[tuple[float, int, str]]]] = 
     WBCType.MONOCYTE: MONOCYTE_PERTURBATION,
     WBCType.LYMPHOCYTE_SMALL: LYMPHOCYTE_PERTURBATION,
     WBCType.LYMPHOCYTE_LARGE: LYMPHOCYTE_PERTURBATION,
+    WBCType.BAND_NEUTROPHIL: NEUTROPHIL_PERTURBATION,
 }
 
 # Noise amplitude per cell type
@@ -47,6 +48,7 @@ NOISE_AMP: Final[dict[WBCType, float]] = {
     WBCType.MONOCYTE: 0.08,
     WBCType.LYMPHOCYTE_SMALL: 0.02,
     WBCType.LYMPHOCYTE_LARGE: 0.02,
+    WBCType.BAND_NEUTROPHIL: 0.03,
 }
 
 # Cell radius in microns per type — per SPEC §3
@@ -57,6 +59,7 @@ CELL_RADIUS_UM: Final[dict[WBCType, float]] = {
     WBCType.LYMPHOCYTE_SMALL: 5.0,
     WBCType.LYMPHOCYTE_LARGE: 8.0,
     WBCType.MONOCYTE: 10.0,
+    WBCType.BAND_NEUTROPHIL: 7.0,
 }
 
 # Perlin noise parameters
@@ -103,6 +106,7 @@ NC_RATIO: Final[dict[WBCType, float]] = {
     WBCType.MONOCYTE: 0.33,
     WBCType.LYMPHOCYTE_SMALL: 0.80,
     WBCType.LYMPHOCYTE_LARGE: 0.50,
+    WBCType.BAND_NEUTROPHIL: 0.25,
 }
 
 # ============================================================
@@ -231,6 +235,20 @@ CHROMATIN_PARAMS: Final[dict[WBCType, ChromatinParams]] = {
         color_dark=(48, 16, 64),
         color_light=(80, 48, 96),
     ),
+    WBCType.BAND_NEUTROPHIL: ChromatinParams(
+        scale1=0.3,
+        octaves1=6,
+        scale2=0.8,
+        octaves2=4,
+        scale3=2.0,
+        octaves3=2,
+        weight1=0.3,
+        weight2=0.5,
+        weight3=0.2,
+        threshold=0.65,
+        color_dark=(74, 32, 96),
+        color_light=(160, 128, 176),
+    ),
 }
 
 # ============================================================
@@ -243,6 +261,7 @@ GRANULE_COUNT: Final[dict[WBCType, tuple[int, int]]] = {
     WBCType.MONOCYTE: (0, 0),
     WBCType.LYMPHOCYTE_SMALL: (0, 0),
     WBCType.LYMPHOCYTE_LARGE: (0, 20),
+    WBCType.BAND_NEUTROPHIL: (80, 200),
 }
 
 # Granule radius in um
@@ -250,6 +269,7 @@ GRANULE_RADIUS_UM: Final[dict[WBCType, float]] = {
     WBCType.NEUTROPHIL: 0.2,
     WBCType.EOSINOPHIL: 0.4,
     WBCType.BASOPHIL: 0.3,
+    WBCType.BAND_NEUTROPHIL: 0.2,
 }
 
 # Poisson disc sampling radius (in pixels)
@@ -265,6 +285,7 @@ VACUOLE_COUNT: Final[dict[WBCType, tuple[int, int]]] = {
     WBCType.MONOCYTE: (2, 8),
     WBCType.LYMPHOCYTE_SMALL: (0, 0),
     WBCType.LYMPHOCYTE_LARGE: (0, 1),
+    WBCType.BAND_NEUTROPHIL: (0, 2),
 }
 
 VACUOLE_RADIUS_UM: Final[dict[WBCType, tuple[float, float]]] = {
@@ -272,4 +293,5 @@ VACUOLE_RADIUS_UM: Final[dict[WBCType, tuple[float, float]]] = {
     WBCType.EOSINOPHIL: (1.0, 2.0),
     WBCType.MONOCYTE: (1.0, 3.0),
     WBCType.LYMPHOCYTE_LARGE: (0.5, 1.0),
+    WBCType.BAND_NEUTROPHIL: (0.5, 1.5),
 }

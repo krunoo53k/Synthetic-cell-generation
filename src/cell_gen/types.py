@@ -25,3 +25,4 @@ class WBCType(Enum):
     MONOCYTE = "monocyte"
     LYMPHOCYTE_SMALL = "lymphocyte_small"
     LYMPHOCYTE_LARGE = "lymphocyte_large"
+    BAND_NEUTROPHIL = "band_neutrophil"
