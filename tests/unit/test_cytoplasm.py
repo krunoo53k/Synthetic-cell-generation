@@ -47,6 +47,7 @@ def test_apply_ground_glass_texture_preserves_shape(rng: np.random.Generator) ->
     result = apply_ground_glass_texture(
         image=image,
         mask=mask,
+        wbc_type=WBCType.MONOCYTE,
         rng=rng,
     )
     assert result.shape == (64, 64, 3)

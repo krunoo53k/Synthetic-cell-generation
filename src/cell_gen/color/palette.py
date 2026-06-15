@@ -47,7 +47,7 @@ CELL_PALETTE: Final[dict[WBCType, dict[str, RGB]]] = {
         "nucleus": (48, 16, 64),
     },
     WBCType.LYMPHOCYTE_LARGE: {
-        "cytoplasm": (200, 216, 232),
+        "cytoplasm": (180, 200, 228),
         "nucleus": (48, 16, 64),
         "azurophilic_granules": (96, 32, 80),
     },

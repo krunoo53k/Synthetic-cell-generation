@@ -11,6 +11,7 @@ from cell_gen.config import (
     NEUTROPHIL_FILAMENT_WIDTH_UM_MIN,
 )
 from cell_gen.cytoplasm.fill import render_cytoplasm
+from cell_gen.cytoplasm.hof import render_perinuclear_hof
 from cell_gen.cytoplasm.texture import apply_ground_glass_texture
 from cell_gen.granules.placement import place_granules
 from cell_gen.granules.render import render_granules
@@ -24,7 +25,7 @@ from cell_gen.nucleus.shapes import (
 )
 from cell_gen.nucleus.shapes import generate_nucleus_shape
 from cell_gen.shapes.parametric import generate_cell_boundary
-from cell_gen.types import BoolArray, UInt8Array, WBCType
+from cell_gen.types import UInt8Array, WBCType
 from cell_gen.vacuoles.render import place_and_render_vacuoles
 
 __all__: list[str] = ["generate_single_cell"]
@@ -86,9 +87,8 @@ def generate_single_cell(
 
     # --- Step 4: Create nucleus mask (filled polygons) ---
     nucleus_mask = np.zeros((h, w), dtype=np.bool_)
+    offset_lobs: list[npt.NDArray[np.float64]] = []
     if isinstance(nucleus_shapes, list):
-        # Segmented nucleus (neutrophil) — offset lobes then bridge them
-        offset_lobs: list[npt.NDArray[np.float64]] = []
         for lobe in nucleus_shapes:
             lx = lobe[:, 0] + center_x
             ly = lobe[:, 1] + center_y
@@ -136,18 +136,45 @@ def generate_single_cell(
     nucleus_image = np.maximum(nucleus_image, membrane)
 
     # --- Step 6: Render cytoplasm ---
+    # Compute nucleus centre for radial gradient
+    if isinstance(nucleus_shapes, list):
+        # Segmented nucleus (neutrophil) — compute centre from offset lobes
+        lobe_centres_px = [
+            (float(lobe[0, 0]) + center_x, float(lobe[0, 1]) + center_y) for lobe in offset_lobs
+        ]
+        nucleus_centre_px = (
+            sum(c[0] for c in lobe_centres_px) / len(lobe_centres_px),
+            sum(c[1] for c in lobe_centres_px) / len(lobe_centres_px),
+        )
+    else:
+        # Single lobe nucleus — use first point + offset
+        lx = nucleus_shapes[:, 0] + center_x
+        ly = nucleus_shapes[:, 1] + center_y
+        nucleus_centre_px = (float(lx[0]), float(ly[0]))
+
     image = render_cytoplasm(
         cell_mask=cell_mask,
         nucleus_mask=nucleus_mask,
         wbc_type=wbc_type,
         rng=rng,
+        nucleus_centre_px=nucleus_centre_px,
     )
 
-    # --- Step 8: Apply ground-glass texture ---
-    cytoplasm_mask: BoolArray = (cell_mask & ~nucleus_mask).astype(np.bool_)
+    # --- Step 8: Apply ground-glass texture (monocytes) ---
+    cytoplasm_mask: npt.NDArray[np.bool_] = (cell_mask & ~nucleus_mask).astype(np.bool_)
     image = apply_ground_glass_texture(
         image=image,
         mask=cytoplasm_mask,
+        wbc_type=wbc_type,
+        rng=rng,
+    )
+
+    # --- Step 8.5: Perinuclear Hof (lymphocytes) ---
+    image = render_perinuclear_hof(
+        image=image,
+        cytoplasm_mask=cytoplasm_mask,
+        nucleus_mask=nucleus_mask,
+        wbc_type=wbc_type,
         rng=rng,
     )
 
