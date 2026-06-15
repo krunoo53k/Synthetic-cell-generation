@@ -2,13 +2,9 @@ from __future__ import annotations
 
 import numpy as np
 import numpy.typing as npt
+from scipy.ndimage import zoom  # type: ignore[import-not-found]
 
-from cell_gen.config import (
-    CHROMATIN_LACUNARITY,
-    CHROMATIN_OCTAVES,
-    CHROMATIN_PERSISTENCE,
-    CHROMATIN_THRESHOLD,
-)
+from cell_gen.config import CHROMATIN_PARAMS
 from cell_gen.types import BoolArray, UInt8Array, WBCType
 
 __all__: list[str] = ["generate_chromatin_texture"]
@@ -21,8 +17,8 @@ def generate_chromatin_texture(
 ) -> UInt8Array:
     """Generate chromatin texture within a nucleus mask.
 
-    Chromatin is rendered as a grayscale texture where denser regions
-    are darker. Different cell types have different chromatin patterns.
+    Chromatin is rendered using layered fractal noise at three spatial scales,
+    combined and thresholded to produce a two-tone dark/light map.
 
     Args:
         nucleus_mask: Boolean mask of the nucleus region.
@@ -30,62 +26,82 @@ def generate_chromatin_texture(
         rng: Random number generator.
 
     Returns:
-        Grayscale texture array (same shape as nucleus_mask) with
-        values in [0, 255].
+        (H, W, 3) uint8 RGB image. Pixels outside the nucleus mask are (0, 0, 0).
     """
+    params = CHROMATIN_PARAMS[wbc_type]
     h, w = nucleus_mask.shape
-    texture = np.zeros((h, w), dtype=np.float64)
 
-    threshold = CHROMATIN_THRESHOLD.get(wbc_type, 0.5)
+    # Generate three layers of fractal noise at different scales
+    noise1 = _fractal_noise_layer(h, w, params.scale1, params.octaves1, rng)
+    noise2 = _fractal_noise_layer(h, w, params.scale2, params.octaves2, rng)
+    noise3 = _fractal_noise_layer(h, w, params.scale3, params.octaves3, rng)
 
-    # Generate layered Perlin noise for chromatin pattern
-    for octave in range(CHROMATIN_OCTAVES):
-        freq = 2 ** (octave + 1)
-        seed = int(rng.integers(0, 2**31))  # pyright: ignore[reportUnknownArgumentType]
-        noise = _generate_2d_noise(h, w, freq, seed)
-        texture = texture + noise * (1 - CHROMATIN_PERSISTENCE) ** octave
+    # Combine with per-type weights
+    combined = params.weight1 * noise1 + params.weight2 * noise2 + params.weight3 * noise3
 
-    # Apply threshold to create chromatin pattern
-    texture = np.clip(texture, 0, 1)
-    chromatin = (texture > threshold).astype(np.float64)
+    # Normalise to [0, 1]
+    c_min, c_max = combined.min(), combined.max()
+    combined = (combined - c_min) / (c_max - c_min) if c_max > c_min else np.zeros_like(combined)
 
-    # Apply lacunarity for structural variation
-    lacunarity_noise = _generate_2d_noise(h, w, 4, int(rng.integers(0, 2**31)))
-    chromatin = chromatin * (1.0 + CHROMATIN_LACUNARITY * (lacunarity_noise - 0.5))
+    # Threshold: above → dark (chromatin), below → light (parachromatin)
+    dark = np.array(params.color_dark, dtype=np.uint8)
+    light = np.array(params.color_light, dtype=np.uint8)
 
-    # Map to grayscale: chromatin = dark (low values), nucleoplasm = light
-    result = chromatin * 40 + (1.0 - chromatin) * 180
+    result = np.zeros((h, w, 3), dtype=np.uint8)
+    result[combined > params.threshold] = dark
+    result[combined <= params.threshold] = light
 
-    # Apply to nucleus mask
-    return np.where(nucleus_mask, result.astype(np.uint8), 0)  # pyright: ignore[reportUnknownMemberType]
+    # Zero out exterior
+    result[~nucleus_mask] = 0
+
+    return result
 
 
-def _generate_2d_noise(
+def _fractal_noise_layer(
     height: int,
     width: int,
-    frequency: int,
-    seed: int,
+    scale: float,
+    octaves: int,
+    rng: np.random.Generator,
 ) -> npt.NDArray[np.float64]:
-    """Generate a 2D Perlin noise field.
+    """Generate a single layer of fractal noise at a given scale.
+
+    Uses random-value interpolation (bilinear via scipy.zoom) at multiple
+    octaves to produce a fractal Brownian motion approximation.
 
     Args:
         height: Image height in pixels.
         width: Image width in pixels.
-        frequency: Spatial frequency of noise.
-        seed: Random seed for noise generation.
+        scale: Spatial scale (larger = coarser features).
+        octaves: Number of fractal octaves.
+        rng: Random number generator.
 
     Returns:
         Noise array with values in [0, 1].
     """
-    # pyright: ignore[reportMissingTypeStubs]
-    from perlin_numpy import generate_fractal_noise_2d  # type: ignore[import-not-found]
+    noise = np.zeros((height, width), dtype=np.float64)
+    amplitude = 1.0
+    persistence = 0.5
 
-    noise = generate_fractal_noise_2d(  # pyright: ignore[reportUnknownVariableType]
-        (height, width),
-        res=(frequency, frequency),
-        octaves=3,
-        persistence=0.5,
-        lacunarity=2,
-        rng=np.random.default_rng(seed),
-    )
-    return ((noise + 1) / 2).astype(np.float64)  # pyright: ignore[reportUnknownMemberType,reportUnknownVariableType]
+    for octave in range(octaves):
+        # Grid resolution decreases by factor of 2 each octave
+        grid_dim = max(2, round(min(height, width) * scale / (2**octave)))
+        coarse = rng.standard_normal((grid_dim, grid_dim))  # pyright: ignore[reportUnknownArgumentType]
+
+        # Zoom up to full image size using cubic interpolation
+        zoom_factor = min(height, width) / grid_dim
+        zoomed = zoom(coarse, zoom_factor, order=3)  # pyright: ignore[reportUnknownArgumentType,reportUnknownMemberType,reportUnknownVariableType]
+        zoomed = np.asarray(zoomed, dtype=np.float64)  # pyright: ignore[reportUnknownArgumentType]
+
+        # Crop to exact size (zoom can overshoot by 1 px)
+        zoomed = zoomed[:height, :width]  # pyright: ignore[reportUnknownMemberType]
+
+        noise += amplitude * zoomed  # pyright: ignore[reportOperatorIssue]
+        amplitude *= persistence
+
+    # Normalise to [0, 1]
+    n_min: float = float(noise.min())  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType]
+    n_max: float = float(noise.max())  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType]
+    noise = (noise - n_min) / (n_max - n_min) if n_max > n_min else np.zeros_like(noise)  # pyright: ignore[reportUnknownMemberType,reportOperatorIssue,reportUnknownArgumentType]
+
+    return noise  # pyright: ignore[reportUnknownVariableType]

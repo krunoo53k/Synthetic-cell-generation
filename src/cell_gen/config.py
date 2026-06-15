@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Final
 
-from cell_gen.types import WBCType
+from cell_gen.types import RGB, WBCType
 
 # ============================================================
 # Cell shape perturbation coefficients — per SPEC §2
@@ -107,18 +108,129 @@ NC_RATIO: Final[dict[WBCType, float]] = {
 # ============================================================
 # Chromatin texture — per SPEC §3.3
 # ============================================================
-CHROMATIN_OCTAVES: Final[int] = 4
-CHROMATIN_PERSISTENCE: Final[float] = 0.45
-CHROMATIN_LACUNARITY: Final[float] = 2.0
 
-# Chromatin thresholds by cell type (per SPEC §3.3)
-CHROMATIN_THRESHOLD: Final[dict[WBCType, float]] = {
-    WBCType.NEUTROPHIL: 0.6,
-    WBCType.EOSINOPHIL: 0.55,
-    WBCType.BASOPHIL: 0.5,
-    WBCType.MONOCYTE: 0.4,
-    WBCType.LYMPHOCYTE_SMALL: 0.7,
-    WBCType.LYMPHOCYTE_LARGE: 0.65,
+
+@dataclass(frozen=True)
+class ChromatinParams:
+    """Chromatin texture parameters for a single WBC type.
+
+    Chromatin is rendered using layered fractal noise at three spatial scales,
+    combined and thresholded to produce a two-tone dark/light map.
+
+    Attributes:
+        scale1: Spatial scale of the first noise layer (smaller = finer detail).
+        octaves1: Number of octaves for the first noise layer.
+        scale2: Spatial scale of the second noise layer (mid-range detail).
+        octaves2: Number of octaves for the second noise layer.
+        scale3: Spatial scale of the third noise layer (large-scale structure).
+        octaves3: Number of octaves for the third noise layer.
+        weight1: Weight for the first noise layer in the combined signal.
+        weight2: Weight for the second noise layer.
+        weight3: Weight for the third noise layer.
+        threshold: Combined signal threshold — pixels above → dark, below → light.
+        color_dark: RGB colour for chromatin (dense) regions.
+        color_light: RGB colour for parachromatin (open) regions.
+    """
+
+    scale1: float
+    octaves1: int
+    scale2: float
+    octaves2: int
+    scale3: float
+    octaves3: int
+    weight1: float
+    weight2: float
+    weight3: float
+    threshold: float
+    color_dark: RGB
+    color_light: RGB
+
+
+CHROMATIN_PARAMS: Final[dict[WBCType, ChromatinParams]] = {
+    WBCType.NEUTROPHIL: ChromatinParams(
+        scale1=0.3,
+        octaves1=6,
+        scale2=0.8,
+        octaves2=4,
+        scale3=2.0,
+        octaves3=2,
+        weight1=0.3,
+        weight2=0.5,
+        weight3=0.2,
+        threshold=0.65,
+        color_dark=(74, 32, 96),
+        color_light=(160, 128, 176),
+    ),
+    WBCType.EOSINOPHIL: ChromatinParams(
+        scale1=0.3,
+        octaves1=6,
+        scale2=0.8,
+        octaves2=4,
+        scale3=2.0,
+        octaves3=2,
+        weight1=0.3,
+        weight2=0.5,
+        weight3=0.2,
+        threshold=0.65,
+        color_dark=(74, 32, 96),
+        color_light=(160, 128, 176),
+    ),
+    WBCType.BASOPHIL: ChromatinParams(
+        scale1=0.3,
+        octaves1=6,
+        scale2=0.8,
+        octaves2=4,
+        scale3=2.0,
+        octaves3=2,
+        weight1=0.3,
+        weight2=0.5,
+        weight3=0.2,
+        threshold=0.60,
+        color_dark=(74, 32, 96),
+        color_light=(160, 128, 176),
+    ),
+    WBCType.MONOCYTE: ChromatinParams(
+        scale1=0.5,
+        octaves1=5,
+        scale2=1.2,
+        octaves2=4,
+        scale3=3.0,
+        octaves3=2,
+        weight1=0.3,
+        weight2=0.5,
+        weight3=0.2,
+        threshold=0.45,
+        color_dark=(96, 48, 128),
+        color_light=(180, 160, 200),
+    ),
+    WBCType.LYMPHOCYTE_SMALL: ChromatinParams(
+        scale1=0.8,
+        octaves1=4,
+        scale2=2.0,
+        octaves2=3,
+        scale3=5.0,
+        octaves3=1,
+        weight1=0.2,
+        weight2=0.4,
+        weight3=0.4,
+        threshold=0.75,
+        color_dark=(48, 16, 64),
+        color_light=(80, 48, 96),
+    ),
+    WBCType.LYMPHOCYTE_LARGE: ChromatinParams(
+        scale1=0.8,
+        octaves1=4,
+        scale2=2.0,
+        octaves2=3,
+        scale3=5.0,
+        octaves3=1,
+        weight1=0.2,
+        weight2=0.4,
+        weight3=0.4,
+        threshold=0.75,
+        color_dark=(48, 16, 64),
+        color_light=(80, 48, 96),
+    ),
 }
 
 # ============================================================

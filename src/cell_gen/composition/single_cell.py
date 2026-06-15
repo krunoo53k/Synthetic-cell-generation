@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import numpy as np
+import numpy.typing as npt
 from skimage import draw  # type: ignore[reportUnknownVariableType]
 
 from cell_gen.config import (
     CELL_RADIUS_UM,
     MICROSCOPE_RESOLUTION_UM_PER_PX,
+    NEUTROPHIL_FILAMENT_WIDTH_UM_MAX,
+    NEUTROPHIL_FILAMENT_WIDTH_UM_MIN,
 )
 from cell_gen.cytoplasm.fill import render_cytoplasm
 from cell_gen.cytoplasm.texture import apply_ground_glass_texture
@@ -16,6 +19,9 @@ from cell_gen.microscopy.depth_of_field import apply_depth_of_field_blur
 from cell_gen.microscopy.illumination import apply_illumination
 from cell_gen.nucleus.chromatin import generate_chromatin_texture
 from cell_gen.nucleus.membrane import render_nuclear_membrane
+from cell_gen.nucleus.shapes import (
+    _bridge_lobes as _bridge_nucleus_lobes,  # pyright: ignore[reportPrivateUsage]
+)
 from cell_gen.nucleus.shapes import generate_nucleus_shape
 from cell_gen.shapes.parametric import generate_cell_boundary
 from cell_gen.types import BoolArray, UInt8Array, WBCType
@@ -81,11 +87,30 @@ def generate_single_cell(
     # --- Step 4: Create nucleus mask (filled polygons) ---
     nucleus_mask = np.zeros((h, w), dtype=np.bool_)
     if isinstance(nucleus_shapes, list):
+        # Segmented nucleus (neutrophil) — offset lobes then bridge them
+        offset_lobs: list[npt.NDArray[np.float64]] = []
         for lobe in nucleus_shapes:
             lx = lobe[:, 0] + center_x
             ly = lobe[:, 1] + center_y
+            offset_labs = np.column_stack([lx, ly])  # pyright: ignore[reportUnknownMemberType]
+            offset_lobs.append(offset_labs)  # pyright: ignore[reportUnknownMemberType]
             rr, cc = draw.polygon(ly, lx, shape=(h, w))  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
             nucleus_mask[rr, cc] = True
+
+        # Connect lobes with thin filaments
+        filament_width_px = (
+            (NEUTROPHIL_FILAMENT_WIDTH_UM_MIN + NEUTROPHIL_FILAMENT_WIDTH_UM_MAX)
+            / 2
+            / MICROSCOPE_RESOLUTION_UM_PER_PX
+        )
+        # Extract lobe centres from the offset lobe boundaries
+        lobe_centres = [(float(lobe[0, 0]), float(lobe[0, 1])) for lobe in offset_lobs]
+        nucleus_mask = _bridge_nucleus_lobes(  # pyright: ignore[reportUnknownArgumentType]
+            canvas_shape=(h, w),
+            lobes=offset_lobs,
+            lobe_centres=lobe_centres,
+            filament_width_px=filament_width_px,
+        )
     else:
         lx = nucleus_shapes[:, 0] + center_x
         ly = nucleus_shapes[:, 1] + center_y
@@ -102,9 +127,10 @@ def generate_single_cell(
         nucleus_mask=nucleus_mask,
         color=(60, 20, 80),
     )
+    # Chromatin now returns (H, W, 3) RGB; apply mask and composite with membrane
     nucleus_image = np.where(
         nucleus_mask[:, :, np.newaxis],
-        np.stack([chromatin, chromatin, chromatin], axis=2),
+        chromatin,
         0,
     )
     nucleus_image = np.maximum(nucleus_image, membrane)
