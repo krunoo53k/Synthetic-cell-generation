@@ -359,3 +359,17 @@ RBC_DIAMETER_UM_MAX: Final[float] = 8.0
 # Cell placement — per IMPLEMENTATION_GUIDE Phase 6
 MAX_CELL_OVERLAP_FRACTION: Final[float] = 0.20
 CELL_ROTATION_RANGE_DEG: Final[float] = 360.0
+
+# ============================================================
+# WBC biological diameters — per SPEC §1
+# ============================================================
+
+WBC_DIAMETER_UM: Final[dict[WBCType, float]] = {
+    WBCType.NEUTROPHIL: 12.5,
+    WBCType.EOSINOPHIL: 14.0,
+    WBCType.BASOPHIL: 12.0,
+    WBCType.MONOCYTE: 16.0,
+    WBCType.LYMPHOCYTE_SMALL: 8.0,
+    WBCType.LYMPHOCYTE_LARGE: 12.0,
+    WBCType.BAND_NEUTROPHIL: 12.5,
+}

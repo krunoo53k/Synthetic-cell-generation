@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import numpy as np
 import numpy.typing as npt
-from skimage import draw  # type: ignore[reportUnknownVariableType]
+from skimage import draw, transform  # type: ignore[reportUnknownVariableType]
 
+from cell_gen.color.palette import BACKGROUND
 from cell_gen.composition.single_cell import generate_single_cell
 from cell_gen.microscopy.artifacts import apply_artifacts
 from cell_gen.microscopy.depth_of_field import apply_depth_of_field_blur
@@ -49,6 +50,7 @@ def generate_blood_smear(
         MICROSCOPE_RESOLUTION_UM_PER_PX,
         RBC_DIAMETER_UM_MAX,
         RBC_DIAMETER_UM_MIN,
+        WBC_DIAMETER_UM,
     )
 
     if rng is None:
@@ -71,8 +73,8 @@ def generate_blood_smear(
             WBCType.MONOCYTE: max(0, total_wbc // 8),
         }
 
-    # Start with transparent canvas — WBCs placed first
-    image = np.zeros((h, w, 4), dtype=np.uint8)
+    # Start with BACKGROUND colour canvas — WBCs placed first
+    image = np.full((h, w, 4), (*BACKGROUND, 255), dtype=np.uint8)
     occupied = np.zeros((h, w), dtype=np.float64)
 
     # Generate all cells first (they have transparent backgrounds)
@@ -85,6 +87,10 @@ def generate_blood_smear(
                 rng=rng,
                 apply_microscopy=False,
             )
+            # Resize to biological pixel diameter
+            diameter_um = WBC_DIAMETER_UM.get(wbc_type, 12.0)
+            diameter_px = int(diameter_um / MICROSCOPE_RESOLUTION_UM_PER_PX)
+            cell = _resize_cell(cell, diameter_px)
             # Random rotation
             angle = float(rng.uniform(0, CELL_ROTATION_RANGE_DEG)) * np.pi / 180.0
             cell = _rotate_image(cell, angle)
@@ -367,6 +373,54 @@ def _alpha_over_region(
 
     image[y_off:y_end, x_off:x_end, :3] = np.clip(np.round(result_rgb), 0, 255).astype(np.uint8)
     image[y_off:y_end, x_off:x_end, 3] = np.clip(np.round(result_a * 255), 0, 255).astype(np.uint8)
+
+
+def _resize_cell(cell: UInt8Array, target_diameter_px: int) -> UInt8Array:
+    """Resize a WBC cell image to its biological pixel diameter.
+
+    Cells are generated at 256x256 with the cell filling most of the
+    canvas. This resizes them to the correct biological size so that
+    WBCs are proportionally sized relative to RBCs (6-8 um).
+
+    Args:
+        cell: RGBA cell image (H, W, 4) uint8.
+        target_diameter_px: Target diameter in pixels.
+
+    Returns:
+        Resized RGBA image centered in a transparent canvas of size
+        (target_diameter_px * 2, target_diameter_px * 2, 4).
+    """
+    h, w = cell.shape[:2]
+
+    # Find the bounding box of non-transparent pixels
+    alpha = cell[:, :, 3].astype(np.bool_)
+    rows = np.any(alpha, axis=1)
+    cols = np.any(alpha, axis=0)
+    y_min, y_max = np.argmax(rows), h - np.argmax(rows[::-1])
+    x_min, x_max = np.argmax(cols), w - np.argmax(cols[::-1])
+
+    # Crop to cell content
+    cell_crop = cell[y_min:y_max, x_min:x_max]
+
+    # Resize to target diameter (square)
+    new_size = max(target_diameter_px, 4)
+    resized = transform.resize(  # type: ignore[assignment]
+        cell_crop.astype(np.float64) / 255.0,
+        (new_size, new_size, 4),
+        order=1,
+        mode="constant",
+        cval=0,
+        anti_aliasing=True,
+    )
+    resized = np.clip(np.round(resized * 255), 0, 255).astype(np.uint8)  # type: ignore[assignment]
+
+    # Center in a larger canvas for rotation margin
+    canvas_size = new_size * 2
+    canvas = np.zeros((canvas_size, canvas_size, 4), dtype=np.uint8)
+    offset = (canvas_size - new_size) // 2
+    canvas[offset : offset + new_size, offset : offset + new_size] = resized
+
+    return canvas
 
 
 def _rotate_image(
