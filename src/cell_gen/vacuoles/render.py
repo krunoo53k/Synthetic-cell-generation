@@ -68,8 +68,8 @@ def generate_vacuoles(
 
     radius_um_range = VACUOLE_RADIUS_UM.get(wbc_type, (1.0, 3.0))
     resolution = 0.25  # um per pixel (SPEC §8.1)
-    radius_px_min = radius_um_range[0] / resolution / 2
-    radius_px_max = radius_um_range[1] / resolution / 2
+    radius_px_min = radius_um_range[0] / resolution  # config stores RADIUS, not diameter
+    radius_px_max = radius_um_range[1] / resolution
     radius_px_min = max(2.0, radius_px_min)
     radius_px_max = max(radius_px_min + 2.0, radius_px_max)
 
@@ -169,10 +169,9 @@ def render_vacuoles(
         rx = vac.radius
         ry = vac.radius * vac.aspect
 
-        # Draw outline (stroken ring): draw a slightly larger filled ellipse
-        # then fill the interior — the outline shows at the edges.
-        outline_rx = int(np.ceil(rx * 1.25))
-        outline_ry = int(np.ceil(ry * 1.25))
+        # Draw 0.5 px outline slightly darker than cytoplasm — per SPEC §6
+        outline_rx = int(np.ceil(rx)) + 1
+        outline_ry = int(np.ceil(ry)) + 1
         _draw_filled_ellipse(result, cx, cy, outline_rx, outline_ry, outline_colour, h, w)
 
         # Fill interior with vacuole colour

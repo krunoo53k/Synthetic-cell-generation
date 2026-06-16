@@ -83,12 +83,12 @@ class TestGenerateVacuoles:
         assert ratio >= 0.5, f"Periphery bias too low: {ratio:.2f} (expected >= 0.6)"
 
     def test_vacuole_radius_in_range(self) -> None:
-        """Vacuole radii should be within the expected pixel range."""
+        """Vacuole radii within spec range: 1-8 um diameter -> 2-16 px."""
         cell_mask, nucleus_mask = _make_mask()
         rng = np.random.default_rng(42)
         vacuoles = generate_vacuoles(cell_mask, nucleus_mask, WBCType.MONOCYTE, rng)
         for v in vacuoles:
-            assert 2.0 <= v.radius <= 16.0, f"Radius {v.radius} out of range [2, 16]"
+            assert 2.0 <= v.radius <= 16.0, f"Radius {v.radius} out of [2, 16] px range"
 
     def test_vacuole_aspect_ratio_in_range(self) -> None:
         """Aspect ratios should be in [0.8, 1.2]."""
