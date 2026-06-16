@@ -194,7 +194,7 @@ def render_rbc_small(
     boundary: npt.NDArray[np.float64],
     rotation_angle: float = 0.0,
     position: tuple[int, int] | None = None,
-) -> tuple[npt.NDArray[np.uint8], tuple[int, int, int, int]]:
+) -> tuple[npt.NDArray[np.uint8], int, int, int, int]:
     """Render a small RBC tile for efficient compositing.
 
     Renders only the bounding box of the RBC onto a small canvas,
@@ -206,7 +206,7 @@ def render_rbc_small(
         position: (x, y) centre on the main canvas. If None, uses origin.
 
     Returns:
-        Tuple of (small RGBA image, (ymin, ymax, xmin, xmax)) bounding box
+        Tuple of (small RGBA image, y_min, y_max, x_min, x_max) bounding box
         in full-image coordinates.
     """
     from cell_gen.color.palette import RBC_BODY, RBC_CENTRAL_PALLOR, RBC_RIM
@@ -227,7 +227,7 @@ def render_rbc_small(
         boundary[:, 0] += cx
         boundary[:, 1] += cy
 
-    # Compute bounding box
+    # Compute bounding box — use int truncation for x, +1 for max to match slice semantics
     x_min = int(boundary[:, 0].min())
     x_max = int(boundary[:, 0].max()) + 1
     y_min = int(boundary[:, 1].min())
@@ -235,6 +235,11 @@ def render_rbc_small(
 
     bw = x_max - x_min
     bh = y_max - y_min
+
+    # Clamp to non-negative
+    if bw <= 0 or bh <= 0:
+        # Degenerate case — return empty tile
+        return np.zeros((1, 1, 4), dtype=np.uint8), 0, 1, 0, 1
 
     # Render onto small canvas with transparent background
     small = np.zeros((bh, bw, 4), dtype=np.uint8)
@@ -270,4 +275,4 @@ def render_rbc_small(
         small[rim_mask, :3] = RBC_RIM
         small[rim_mask, 3] = 255
 
-    return small, (y_min, y_max, x_min, x_max)
+    return small, y_min, y_max, x_min, x_max

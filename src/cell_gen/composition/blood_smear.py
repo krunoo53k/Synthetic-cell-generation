@@ -4,7 +4,6 @@ import numpy as np
 import numpy.typing as npt
 from skimage import draw  # type: ignore[reportUnknownVariableType]
 
-from cell_gen.color.palette import BACKGROUND
 from cell_gen.composition.single_cell import generate_single_cell
 from cell_gen.microscopy.artifacts import apply_artifacts
 from cell_gen.microscopy.depth_of_field import apply_depth_of_field_blur
@@ -60,26 +59,7 @@ def generate_blood_smear(
 
     h, w = image_size
 
-    # --- Step 1: Generate and place RBCs (background layer) ---
-    rbc_count = int(rng.integers(BLOOD_SMEAR_RBC_COUNT_MIN, BLOOD_SMEAR_RBC_COUNT_MAX + 1))
-    rbc_diameter_px_min = RBC_DIAMETER_UM_MIN / MICROSCOPE_RESOLUTION_UM_PER_PX
-    rbc_diameter_px_max = RBC_DIAMETER_UM_MAX / MICROSCOPE_RESOLUTION_UM_PER_PX
-
-    image = np.full((h, w, 4), (*BACKGROUND, 255), dtype=np.uint8)
-    occupied = np.zeros((h, w), dtype=np.float64)
-
-    _place_rbc_layer(
-        image=image,
-        occupied=occupied,
-        count=rbc_count,
-        diameter_px_min=rbc_diameter_px_min,
-        diameter_px_max=rbc_diameter_px_max,
-        max_overlap=MAX_CELL_OVERLAP_FRACTION,
-        rotation_range_deg=CELL_ROTATION_RANGE_DEG,
-        rng=rng,
-    )
-
-    # --- Step 2: Generate and place WBCs (foreground layer) ---
+    # --- Step 1: Generate and place WBCs (foreground layer, transparent bg) ---
     if cell_counts is None:
         total_wbc = int(rng.integers(BLOOD_SMEAR_WBC_COUNT_MIN, BLOOD_SMEAR_WBC_COUNT_MAX + 1))
         cell_counts = {
@@ -91,7 +71,11 @@ def generate_blood_smear(
             WBCType.MONOCYTE: max(0, total_wbc // 8),
         }
 
-    # Generate all cells first (they include their own background)
+    # Start with transparent canvas — WBCs placed first
+    image = np.zeros((h, w, 4), dtype=np.uint8)
+    occupied = np.zeros((h, w), dtype=np.float64)
+
+    # Generate all cells first (they have transparent backgrounds)
     all_cells: list[UInt8Array] = []
     for wbc_type, count in cell_counts.items():
         for _ in range(count):
@@ -116,6 +100,22 @@ def generate_blood_smear(
             image=image,
             rng=rng,
         )
+
+    # --- Step 2: Generate and place RBCs (background layer, around WBCs) ---
+    rbc_count = int(rng.integers(BLOOD_SMEAR_RBC_COUNT_MIN, BLOOD_SMEAR_RBC_COUNT_MAX + 1))
+    rbc_diameter_px_min = RBC_DIAMETER_UM_MIN / MICROSCOPE_RESOLUTION_UM_PER_PX
+    rbc_diameter_px_max = RBC_DIAMETER_UM_MAX / MICROSCOPE_RESOLUTION_UM_PER_PX
+
+    _place_rbc_layer(
+        image=image,
+        occupied=occupied,
+        count=rbc_count,
+        diameter_px_min=rbc_diameter_px_min,
+        diameter_px_max=rbc_diameter_px_max,
+        max_overlap=MAX_CELL_OVERLAP_FRACTION,
+        rotation_range_deg=CELL_ROTATION_RANGE_DEG,
+        rng=rng,
+    )
 
     # --- Step 3: Apply global microscopy effects to the full composite ---
 
@@ -241,20 +241,24 @@ def _place_rbc_layer(
                 # Update occupied mask
                 occupied[rr, cc] = np.maximum(occupied[rr, cc], 1.0)
 
-                # Render RBC on small canvas (already rotated, with bbox offset)
-                rbc_small, (y_min, y_max, x_min, x_max) = render_rbc_small(
+                # Render RBC on small canvas (pass unrotated boundary + angle)
+                rbc_small, sy_min, sy_max, sx_min, sx_max = render_rbc_small(
                     boundary, rotation_angle=angle, position=(int(cx), int(cy))
                 )
+
+                # Skip degenerate tiles
+                if rbc_small.shape[0] <= 0 or rbc_small.shape[1] <= 0:
+                    continue
 
                 # Alpha-over compositing: small RBC onto main image
                 _alpha_over_region(
                     src=rbc_small.astype(np.float64),
-                    dst=image[y_min:y_max, x_min:x_max].astype(np.float64),
+                    dst=image[sy_min:sy_max, sx_min:sx_max].astype(np.float64),
                     image=image,
-                    y_off=y_min,
-                    y_end=y_max,
-                    x_off=x_min,
-                    x_end=x_max,
+                    y_off=sy_min,
+                    y_end=sy_max,
+                    x_off=sx_min,
+                    x_end=sx_max,
                 )
                 placed = True
                 break
@@ -342,6 +346,13 @@ def _alpha_over_region(
         y_off, y_end: Y range in the full image.
         x_off, x_end: X range in the full image.
     """
+    # Ensure src and dst have matching shapes (clip src if needed)
+    dh, dw = dst.shape[:2]
+    sh, sw = src.shape[:2]
+    if sh != dh or sw != dw:
+        # Clip src to match dst dimensions
+        src = src[:dh, :dw]
+
     src_rgb = src[:, :, :3]
     src_a = src[:, :, 3] / 255.0
     dst_rgb = dst[:, :, :3]
