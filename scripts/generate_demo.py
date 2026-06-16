@@ -30,7 +30,7 @@ CELL_TYPES: list[WBCType] = [
 for wbc_type in CELL_TYPES:
     rng = np.random.default_rng(seed=42)
     img = generate_single_cell(wbc_type, image_size=(512, 512), rng=rng)
-    pil_img = Image.fromarray(img, mode="RGB")
+    pil_img = Image.fromarray(img, mode="RGBA")
     name = wbc_type.value.replace("_", "-")
     path = OUTPUT_DIR / f"single-{name}.png"
     pil_img.save(path, "PNG")
@@ -51,7 +51,7 @@ smear = generate_blood_smear(
     },
     rng=rng,
 )
-pil_smear = Image.fromarray(smear, mode="RGB")
+pil_smear = Image.fromarray(smear, mode="RGBA")
 smear_path = OUTPUT_DIR / "blood-smear.png"
 pil_smear.save(smear_path, "PNG")
 print(f"Saved {smear_path}")
