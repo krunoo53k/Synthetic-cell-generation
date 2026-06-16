@@ -7,25 +7,25 @@ from cell_gen.types import WBCType
 
 
 def test_generate_single_cell_neutrophil(rng: np.random.Generator) -> None:
-    """Neutrophil pipeline produces valid RGB image."""
+    """Neutrophil pipeline produces valid RGBA image."""
     result = generate_single_cell(
         wbc_type=WBCType.NEUTROPHIL,
         image_size=(256, 256),
         rng=rng,
     )
-    assert result.shape == (256, 256, 3)
+    assert result.shape == (256, 256, 4)
     assert result.dtype == np.uint8
     assert np.any(result > 0)  # Not all black
 
 
 def test_generate_single_cell_monocyte(rng: np.random.Generator) -> None:
-    """Monocyte pipeline produces valid RGB image."""
+    """Monocyte pipeline produces valid RGBA image."""
     result = generate_single_cell(
         wbc_type=WBCType.MONOCYTE,
         image_size=(256, 256),
         rng=rng,
     )
-    assert result.shape == (256, 256, 3)
+    assert result.shape == (256, 256, 4)
     assert result.dtype == np.uint8
     assert np.any(result > 0)
 

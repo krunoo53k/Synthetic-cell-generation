@@ -137,10 +137,10 @@ def generate_chromatin_texture(
     chromatin_type: ChromatinType,
     rng: np.random.Generator,
 ) -> npt.NDArray[np.uint8]:
-    """Return an (H, W, 3) uint8 RGB image of chromatin texture.
+    """Return an (H, W, 4) uint8 RGBA image of chromatin texture.
 
-    Pixels outside the nucleus mask are set to (0, 0, 0) and must be
-    composited by the caller using the mask as an alpha channel.
+    Pixels outside the nucleus mask have alpha=0; inside the nucleus,
+    alpha=255. RGB values are either the dark or light chromatin colour.
     """
     params = _CHROMATIN_PARAMS[chromatin_type]  # typed dataclass from config.py
     h, w = mask.shape
@@ -157,12 +157,14 @@ def generate_chromatin_texture(
     # Normalise to [0, 1]
     combined = (combined - combined.min()) / (combined.max() - combined.min())
 
-    result = np.zeros((h, w, 3), dtype=np.uint8)
+    result = np.zeros((h, w, 4), dtype=np.uint8)
     dark = np.array(params.color_dark, dtype=np.uint8)
     light = np.array(params.color_light, dtype=np.uint8)
-    result[combined > params.threshold] = dark
-    result[combined <= params.threshold] = light
-    result[~mask] = 0  # zero out exterior
+    mask_dark = combined > params.threshold
+    for ch in range(3):
+        result[:, :, ch] = np.where(mask_dark, dark[ch], light[ch])
+    result[:, 3] = 255  # fully opaque inside nucleus
+    result[~mask, 3] = 0  # alpha=0 outside nucleus
 
     return result
 ```
@@ -317,17 +319,20 @@ def apply_depth_of_field(
     """Apply spatially-varying Gaussian blur to simulate shallow depth of field.
 
     Blur sigma values come from SPEC §8.2. The nucleus is the focus plane.
+    The image is RGBA — blur is applied only to RGB channels; alpha is
+    preserved unchanged.
     """
     sigma_map = np.full(image.shape[:2], sigma_periphery, dtype=np.float64)
     sigma_map[cytoplasm_mask] = sigma_cytoplasm
     sigma_map[nucleus_mask] = sigma_nucleus
 
     result = np.empty_like(image)
-    for ch in range(image.shape[2]):
+    for ch in range(3):  # only blur RGB, preserve alpha
         result[:, :, ch] = gaussian_filter(
             image[:, :, ch].astype(np.float64),
             sigma=sigma_map,
         ).astype(np.uint8)
+    result[:, :, 3] = image[:, :, 3]  # alpha untouched
     return result
 ```
 
@@ -380,13 +385,15 @@ def compose_blood_smear(
 ) -> npt.NDArray[np.uint8]:
     """Compose a full blood smear image.
 
-    Places RBCs first (background), then WBCs on top. Uses a simple
-    rejection-sampling loop to avoid excessive overlap.
+    Places RBCs first (background), then WBCs on top. Uses alpha-over
+    compositing (Porter-Duff "over" operator) for proper blending of
+    overlapping cells. All images are RGBA — the canvas starts with
+    opaque background, and each cell is composited with its alpha channel.
     """
 ```
 
 Use rejection sampling: generate a candidate position, check overlap with
-existing cells using a mask, accept if overlap < 20% of cell area.
+existing cells using the alpha channel, accept if overlap < 20% of cell area.
 
 ### Step 3 — Global effects
 

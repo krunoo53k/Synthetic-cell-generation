@@ -6,7 +6,7 @@ import numpy as np
 import numpy.typing as npt
 
 from cell_gen.granules.placement import GranulePosition, GranuleType
-from cell_gen.types import UInt8Array, WBCType
+from cell_gen.types import WBCType
 
 __all__: list[str] = ["render_granules"]
 
@@ -19,7 +19,8 @@ _RENDER_MODES: Final[dict[GranuleType, str]] = {
     GranuleType.AZUROPHILIC: "circle",  # LGL
 }
 
-# Effects per granule type — per SPEC §5.2
+# Effects per granule type — per SPEC §5.3
+# (has_shadow, has_highlight, has_glow)
 _EFFECTS: Final[dict[GranuleType, tuple[bool, bool, bool]]] = {
     GranuleType.SECONDARY: (False, False, False),  # no effects
     GranuleType.PRIMARY: (True, False, False),  # shadow only
@@ -30,13 +31,13 @@ _EFFECTS: Final[dict[GranuleType, tuple[bool, bool, bool]]] = {
 
 
 def render_granules(
-    image: UInt8Array,
+    image: npt.NDArray[np.uint8],
     positions: list[GranulePosition],
     wbc_type: WBCType,
     rng: np.random.Generator,
     nucleus_mask: npt.NDArray[np.bool_] | None = None,
-) -> UInt8Array:
-    """Render granules onto an image at given positions.
+) -> npt.NDArray[np.uint8]:
+    """Render granules onto an RGBA image at given positions.
 
     Renders granules using type-appropriate strategies:
     - Neutrophil secondary: noise overlay for dust-like appearance.
@@ -45,7 +46,7 @@ def render_granules(
     - Primary/azurophilic: circles with shadow.
 
     Args:
-        image: RGB image array to render granules onto.
+        image: RGBA image array to render granules onto.
         positions: List of granule positions and radii.
         wbc_type: Type of white blood cell.
         rng: Random number generator.
@@ -105,7 +106,7 @@ def _render_circle(
     color: tuple[int, int, int],
     nucleus_mask: npt.NDArray[np.bool_] | None,
 ) -> None:
-    """Render a filled circle granule, optionally respecting nucleus mask."""
+    """Render a filled circle granule with alpha compositing."""
     h, w = image.shape[:2]
     cx, cy = int(pos.x), int(pos.y)
 
@@ -125,7 +126,18 @@ def _render_circle(
                     and nucleus_mask[y, x]
                 ):
                     continue
-                image[y, x] = color
+                # Alpha compositing: src over dst
+                src_rgb = np.array(color, dtype=np.float64)
+                src_a = 255.0
+                dst_rgb = image[y, x, :3].astype(np.float64)
+                dst_a = image[y, x, 3].astype(np.float64)
+                # Over operator: result = src + dst * (1 - src_alpha)
+                result_a = src_a + dst_a * (1.0 - src_a / 255.0)
+                result_rgb = src_rgb + dst_rgb * (1.0 - src_a / 255.0)
+                # Normalize by result alpha
+                result_rgb = np.where(result_a > 0, result_rgb / (result_a / 255.0), result_rgb)
+                image[y, x, :3] = np.clip(np.round(result_rgb), 0, 255).astype(np.uint8)
+                image[y, x, 3] = min(255, int(result_a))
 
 
 def _render_noise_overlay(
@@ -172,6 +184,8 @@ def _render_noise_overlay(
             # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
             clipped = np.clip(np.round(blended), 0, 255)  # type: ignore[reportUnknownArgumentType]
             image[coords[:, 0], coords[:, 1], c] = clipped.astype(np.uint8)  # type: ignore[index]
+        # Ensure alpha is opaque in overlay region
+        image[coords[:, 0], coords[:, 1], 3] = 255
 
 
 def _render_shadow(
@@ -179,7 +193,7 @@ def _render_shadow(
     pos: GranulePosition,
     radius: int,
 ) -> None:
-    """Render a dark shadow ring around a granule."""
+    """Render a dark shadow ring around a granule with alpha blending."""
     h, w = image.shape[:2]
     cx, cy = int(pos.x), int(pos.y)
     inner_r = int(radius * 0.7)
@@ -195,9 +209,15 @@ def _render_shadow(
                 continue
             dist = (dx**2 + dy**2) ** 0.5
             if inner_r <= dist <= outer_r:
-                # Darken by 30%
-                for c in range(3):
-                    image[y, x, c] = max(0, int(image[y, x, c] * 0.7))  # type: ignore[index]
+                # Darken by 30% with alpha=0.2
+                shadow_a = 0.2
+                current = image[y, x, :3].astype(np.float64)
+                dark = current * 0.7
+                image[y, x, :3] = np.clip(
+                    np.round(current * (1 - shadow_a) + dark * shadow_a),
+                    0,
+                    255,
+                ).astype(np.uint8)
 
 
 def _render_highlight(
@@ -221,9 +241,15 @@ def _render_highlight(
                 continue
             dist = (dx**2 + dy**2) ** 0.5
             if dist <= hl_r:
-                # Brighten by 25%
-                for c in range(3):
-                    image[y, x, c] = min(255, int(image[y, x, c] * 1.25))  # type: ignore[index]
+                # Brighten by 25% with alpha=0.4
+                highlight_a = 0.4
+                current = image[y, x, :3].astype(np.float64)
+                bright = np.clip(current * 1.25, 0, 255)
+                image[y, x, :3] = np.clip(
+                    np.round(current * (1 - highlight_a) + bright * highlight_a),
+                    0,
+                    255,
+                ).astype(np.uint8)
 
 
 def _render_glow(
@@ -250,8 +276,12 @@ def _render_glow(
                 # Fade intensity from inner to outer
                 intensity = 1.0 - (dist - inner_r) / (outer_r - inner_r)
                 intensity = max(0, min(1, intensity))
-                # Blend eosinophil red-orange colour
-                for c in range(3):
-                    current = float(image[y, x, c])
-                    target = float(224 if c == 0 else 64 if c == 1 else 32)
-                    image[y, x, c] = min(255, int(current + (target - current) * intensity * 0.3))  # type: ignore[index]
+                # Blend eosinophil red-orange colour with alpha
+                glow_a = intensity * 0.3
+                eosin_rgb = np.array([224, 64, 32], dtype=np.float64)
+                current = image[y, x, :3].astype(np.float64)
+                image[y, x, :3] = np.clip(
+                    np.round(current * (1 - glow_a) + eosin_rgb * glow_a),
+                    0,
+                    255,
+                ).astype(np.uint8)

@@ -41,7 +41,7 @@ def test_place_granules_excludes_nucleus(rng: np.random.Generator) -> None:
 
 def test_render_granules_preserves_shape(rng: np.random.Generator) -> None:
     """Granule rendering preserves image shape."""
-    image = np.zeros((128, 128, 3), dtype=np.uint8)
+    image = np.zeros((128, 128, 4), dtype=np.uint8)
     positions = [GranulePosition(x=64, y=64, radius=3)]
     result = render_granules(
         image=image,
@@ -49,4 +49,4 @@ def test_render_granules_preserves_shape(rng: np.random.Generator) -> None:
         wbc_type=WBCType.NEUTROPHIL,
         rng=rng,
     )
-    assert result.shape == (128, 128, 3)
+    assert result.shape == (128, 128, 4)

@@ -8,7 +8,7 @@ from cell_gen.vacuoles.render import place_and_render_vacuoles
 
 def test_place_and_render_vacuoles_preserves_shape(rng: np.random.Generator) -> None:
     """Vacuole placement preserves image shape."""
-    image = np.zeros((64, 64, 3), dtype=np.uint8)
+    image = np.zeros((64, 64, 4), dtype=np.uint8)
     cytoplasm_mask = np.zeros((64, 64), dtype=np.bool_)
     cytoplasm_mask[8:56, 8:56] = True
     nucleus_mask = np.zeros((64, 64), dtype=np.bool_)
@@ -20,4 +20,4 @@ def test_place_and_render_vacuoles_preserves_shape(rng: np.random.Generator) -> 
         wbc_type=WBCType.MONOCYTE,
         rng=rng,
     )
-    assert result.shape == (64, 64, 3)
+    assert result.shape == (64, 64, 4)

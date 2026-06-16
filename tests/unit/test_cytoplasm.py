@@ -7,8 +7,8 @@ from cell_gen.cytoplasm.texture import apply_ground_glass_texture
 from cell_gen.types import WBCType
 
 
-def test_render_cytoplasm_returns_rgb(rng: np.random.Generator) -> None:
-    """Cytoplasm rendering returns RGB array."""
+def test_render_cytoplasm_returns_rgba(rng: np.random.Generator) -> None:
+    """Cytoplasm rendering returns RGBA array."""
     cell_mask = np.zeros((64, 64), dtype=np.bool_)
     cell_mask[8:56, 8:56] = True
     nucleus_mask = np.zeros((64, 64), dtype=np.bool_)
@@ -21,7 +21,7 @@ def test_render_cytoplasm_returns_rgb(rng: np.random.Generator) -> None:
     )
     assert isinstance(result, np.ndarray)
     assert result.dtype == np.uint8
-    assert result.shape == (64, 64, 3)
+    assert result.shape == (64, 64, 4)
 
 
 def test_render_cytoplasm_zero_in_nucleus(rng: np.random.Generator) -> None:
@@ -41,7 +41,7 @@ def test_render_cytoplasm_zero_in_nucleus(rng: np.random.Generator) -> None:
 
 def test_apply_ground_glass_texture_preserves_shape(rng: np.random.Generator) -> None:
     """Ground glass texture preserves image shape."""
-    image = np.zeros((64, 64, 3), dtype=np.uint8)
+    image = np.zeros((64, 64, 4), dtype=np.uint8)
     mask = np.zeros((64, 64), dtype=np.bool_)
     mask[16:48, 16:48] = True
     result = apply_ground_glass_texture(
@@ -50,4 +50,4 @@ def test_apply_ground_glass_texture_preserves_shape(rng: np.random.Generator) ->
         wbc_type=WBCType.MONOCYTE,
         rng=rng,
     )
-    assert result.shape == (64, 64, 3)
+    assert result.shape == (64, 64, 4)

@@ -44,11 +44,12 @@ def render_cytoplasm(
             If None, the image centre is used as fallback.
 
     Returns:
-        RGB image array with cytoplasm rendered.
+        (H, W, 4) uint8 RGBA image. Cytoplasm pixels are opaque;
+        everything else (nucleus, outside cell) is transparent.
     """
     cytoplasm_mask: npt.NDArray[np.bool_] = (cell_mask & ~nucleus_mask).astype(np.bool_)
     h, w = cell_mask.shape
-    image = np.zeros((h, w, 3), dtype=np.uint8)
+    image = np.zeros((h, w, 4), dtype=np.uint8)
 
     base_color = CELL_PALETTE[wbc_type]["cytoplasm"]
 
@@ -87,6 +88,7 @@ def render_cytoplasm(
         r = np.clip(np.round(base_color[0] * factors).astype(np.int32), 0, 255).astype(np.uint8)
         g = np.clip(np.round(base_color[1] * factors).astype(np.int32), 0, 255).astype(np.uint8)
         b = np.clip(np.round(base_color[2] * factors).astype(np.int32), 0, 255).astype(np.uint8)
-        image[cyto_coords[:, 0], cyto_coords[:, 1]] = np.stack([r, g, b], axis=-1)
+        image[cyto_coords[:, 0], cyto_coords[:, 1], :3] = np.stack([r, g, b], axis=-1)
+        image[cyto_coords[:, 0], cyto_coords[:, 1], 3] = 255  # opaque
 
     return image

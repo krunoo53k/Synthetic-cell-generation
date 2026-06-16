@@ -24,7 +24,7 @@ def apply_gaussian_noise(
     """Apply Gaussian colour noise to an image.
 
     Args:
-        image: Input image array (H, W, 3) in uint8.
+        image: Input image array (H, W, 3 or H, W, 4) in uint8.
         rng: Random number generator.
         sigma: Noise standard deviation per channel. Defaults to
             uniform random in [_GAUSSIAN_NOISE_SIGMA_MIN, _GAUSSIAN_NOISE_SIGMA_MAX].
@@ -34,8 +34,10 @@ def apply_gaussian_noise(
     """
     if sigma is None:
         sigma = float(rng.uniform(_GAUSSIAN_NOISE_SIGMA_MIN, _GAUSSIAN_NOISE_SIGMA_MAX))
-    noise = rng.normal(0.0, sigma, image.shape).astype(np.float64)
-    result = image.astype(np.float64) + noise
+    noise = rng.normal(0.0, sigma, (*image.shape[:2], 3)).astype(np.float64)
+    result = image.astype(np.float64)
+    result[:, :, :3] += noise
+    result[:, :, 3] = image[:, :, 3]  # preserve alpha
     return np.clip(result, 0, 255).astype(np.uint8)
 
 
@@ -48,7 +50,7 @@ def apply_stain_precipitate(
     """Add random dark specks to simulate stain precipitate.
 
     Args:
-        image: Input image array (H, W, 3).
+        image: Input image array (H, W, 3 or H, W, 4).
         precipitate_color: RGB colour of precipitate specks.
         count: Number of specks. Defaults to uniform random in
             [_STAIN_PRECIPITATE_COUNT_MIN, _STAIN_PRECIPITATE_COUNT_MAX].
@@ -96,7 +98,7 @@ def apply_uneven_staining(
     """Apply low-frequency brightness gradient to simulate uneven staining.
 
     Args:
-        image: Input image array (H, W, 3).
+        image: Input image array (H, W, 3 or H, W, 4).
         rng: Random number generator.
         brightness_variation: Maximum brightness variation fraction.
 
@@ -119,5 +121,7 @@ def apply_uneven_staining(
                 )
                 / 2.0
             )
-    result = image.astype(np.float64) * (1.0 + gradient[:, :, np.newaxis])
+    result = image.astype(np.float64)
+    result[:, :, :3] = result[:, :, :3] * (1.0 + gradient[:, :, np.newaxis])
+    result[:, :, 3] = image[:, :, 3]  # preserve alpha
     return np.clip(result, 0, 255).astype(np.uint8)

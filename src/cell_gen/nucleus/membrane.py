@@ -21,10 +21,11 @@ def render_nuclear_membrane(
         color: RGB colour for the nuclear membrane.
 
     Returns:
-        RGB image array with nuclear membrane rendered.
+        (H, W, 4) uint8 RGBA image. Membrane pixels are opaque;
+        everything else is transparent.
     """
     h, w = nucleus_mask.shape
-    membrane = np.zeros((h, w, 3), dtype=np.uint8)
+    membrane = np.zeros((h, w, 4), dtype=np.uint8)
 
     # Compute morphological erosion to find the boundary
     eroded = _erosion(nucleus_mask, 2)
@@ -34,7 +35,8 @@ def render_nuclear_membrane(
     for y in range(h):
         for x in range(w):
             if boundary[y, x]:
-                membrane[y, x] = color
+                membrane[y, x, :3] = color
+                membrane[y, x, 3] = 255
 
     return membrane
 

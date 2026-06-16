@@ -334,7 +334,7 @@ pytest --cov=cell_gen --cov-report=term-missing
 ### 5.3 What to Test
 
 - **Unit tests:** Pure functions (noise generation, parametric equations, color mapping, granule placement algorithms). Use fixed seeds for any stochastic test.
-- **Integration tests:** Full single-cell pipeline for each WBC type; assert output image shape, dtype, value range, and that key regions (nucleus, cytoplasm) contain the expected dominant color.
+- **Integration tests:** Full single-cell pipeline for each WBC type; assert output image shape, dtype, value range, and that key regions (nucleus, cytoplasm) contain the expected dominant color. All images are RGBA — check `(H, W, 4)` shape.
 - **Regression tests:** Save a reference image per cell type (committed to the repo) and assert pixel-level similarity within a tolerance.
 
 ### 5.4 Test Naming

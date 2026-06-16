@@ -16,11 +16,11 @@ def apply_illumination(
     """Apply illumination effects to simulate microscope lighting.
 
     Applies a vignette effect (darkening at edges) and optional
-    uneven illumination gradient to simulate Köhler illumination
-    imperfections.
+    uneven illumination gradient to simulate K ohler illumination
+    imperfections. Alpha channel is preserved.
 
     Args:
-        image: RGB image array.
+        image: RGBA image array.
         center_x: X coordinate of light source centre. Defaults to image centre.
         center_y: Y coordinate of light source centre. Defaults to image centre.
         vignette_strength: Strength of vignette (0 = none, 1 = full darkness at edges).
@@ -45,11 +45,14 @@ def apply_illumination(
     # Vignette mask: 1 at centre, 0 at edges
     vignette = 1.0 - vignette_strength * normalized_dist**2
 
-    # Apply vignette to all channels
-    for c in range(3):
-        result[:, :, c] = result[:, :, c] * vignette
+    # Apply vignette to RGB channels only
+    vignette_3 = vignette[:, :, np.newaxis]
+    result[:, :, :3] = result[:, :, :3] * vignette_3
 
     # Clip to valid range
-    result = np.clip(result, 0, 255)
+    result[:, :, :3] = np.clip(result[:, :, :3], 0, 255)
+
+    # Preserve alpha
+    result[:, :, 3] = image[:, :, 3]
 
     return result.astype(np.uint8)

@@ -42,13 +42,13 @@ def apply_ground_glass_texture(
     in SPEC §4.2.
 
     Args:
-        image: RGB image array.
+        image: RGBA image array.
         mask: Boolean mask of the region to apply texture to.
         wbc_type: Type of white blood cell (determines noise params).
         rng: Random number generator.
 
     Returns:
-        Image with ground-glass texture applied.
+        Image with ground-glass texture applied (RGBA preserved).
     """
     h, w = image.shape[:2]
     result = image.copy()

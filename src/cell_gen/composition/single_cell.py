@@ -47,7 +47,7 @@ def generate_single_cell(
         rng: Random number generator. If None, uses seed 42.
 
     Returns:
-        RGB image array (uint8, shape=(height, width, 3)).
+        RGBA image array (uint8, shape=(height, width, 4)).
     """
     if rng is None:
         rng = np.random.default_rng(42)
@@ -127,13 +127,9 @@ def generate_single_cell(
         nucleus_mask=nucleus_mask,
         color=(60, 20, 80),
     )
-    # Chromatin now returns (H, W, 3) RGB; apply mask and composite with membrane
-    nucleus_image = np.where(
-        nucleus_mask[:, :, np.newaxis],
-        chromatin,
-        0,
-    )
-    nucleus_image = np.maximum(nucleus_image, membrane)
+
+    # Alpha-over compositing: membrane over chromatin
+    nucleus_image = _alpha_over(membrane, chromatin)
 
     # --- Step 6: Render cytoplasm ---
     # Compute nucleus centre for radial gradient
@@ -152,7 +148,7 @@ def generate_single_cell(
         ly = nucleus_shapes[:, 1] + center_y
         nucleus_centre_px = (float(lx[0]), float(ly[0]))
 
-    image = render_cytoplasm(
+    cytoplasm = render_cytoplasm(
         cell_mask=cell_mask,
         nucleus_mask=nucleus_mask,
         wbc_type=wbc_type,
@@ -160,10 +156,18 @@ def generate_single_cell(
         nucleus_centre_px=nucleus_centre_px,
     )
 
+    # Start with nucleus, then alpha-over cytoplasm in cytoplasm region
+    image = np.where(
+        nucleus_mask[:, :, np.newaxis],
+        nucleus_image.astype(np.float64),
+        0.0,
+    )
+    image = _alpha_over(cytoplasm.astype(np.float64), image)
+
     # --- Step 8: Apply ground-glass texture (monocytes) ---
     cytoplasm_mask: npt.NDArray[np.bool_] = (cell_mask & ~nucleus_mask).astype(np.bool_)
     image = apply_ground_glass_texture(
-        image=image,
+        image=image.astype(np.uint8),
         mask=cytoplasm_mask,
         wbc_type=wbc_type,
         rng=rng,
@@ -229,3 +233,43 @@ def generate_single_cell(
     image = apply_compression_artifacts(image, quality=95)
 
     return image
+
+
+def _alpha_over(
+    src: npt.NDArray[np.float64] | npt.NDArray[np.uint8],
+    dst: npt.NDArray[np.float64] | npt.NDArray[np.uint8],
+) -> npt.NDArray[np.float64]:
+    """Alpha-over compositing (Porter-Duff "over" operator).
+
+    src and dst are (H, W, 4) RGBA arrays with values in [0, 255].
+    Returns (H, W, 4) float64 with values in [0, 255].
+
+    Args:
+        src: Source (foreground) RGBA array.
+        dst: Destination (background) RGBA array.
+
+    Returns:
+        Composited RGBA array (float64).
+    """
+    src_f = src.astype(np.float64)
+    dst_f = dst.astype(np.float64)
+
+    src_rgb = src_f[:, :, :3]
+    src_a = src_f[:, :, 3] / 255.0
+    dst_rgb = dst_f[:, :, :3]
+    dst_a = dst_f[:, :, 3] / 255.0
+
+    # Over operator (broadcast src_a to 3 channels)
+    src_a_3 = src_a[:, :, np.newaxis]
+    result_a = src_a + dst_a * (1.0 - src_a)
+    result_rgb = src_rgb + dst_rgb * (1.0 - src_a_3)
+
+    # Un-premultiply: divide by result alpha
+    safe_a = np.where(result_a > 0, result_a, 1.0)
+    result_rgb = result_rgb / safe_a[:, :, np.newaxis]
+
+    result = np.zeros((*src_f.shape[:2], 4), dtype=np.float64)
+    result[:, :, :3] = result_rgb
+    result[:, :, 3] = result_a * 255.0
+
+    return result

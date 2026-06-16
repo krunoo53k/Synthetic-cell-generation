@@ -26,7 +26,8 @@ def generate_chromatin_texture(
         rng: Random number generator.
 
     Returns:
-        (H, W, 3) uint8 RGB image. Pixels outside the nucleus mask are (0, 0, 0).
+        (H, W, 4) uint8 RGBA image. Pixels outside the nucleus mask have
+        alpha=0; inside the nucleus, alpha=255.
     """
     params = CHROMATIN_PARAMS[wbc_type]
     h, w = nucleus_mask.shape
@@ -34,7 +35,7 @@ def generate_chromatin_texture(
     # Find nucleus bounding box to generate noise at appropriate scale
     coords = np.argwhere(nucleus_mask)
     if len(coords) == 0:
-        return np.zeros((h, w, 3), dtype=np.uint8)
+        return np.zeros((h, w, 4), dtype=np.uint8)
 
     y_min, x_min = coords.min(axis=0)
     y_max, x_max = coords.max(axis=0)
@@ -57,16 +58,18 @@ def generate_chromatin_texture(
     dark = np.array(params.color_dark, dtype=np.uint8)
     light = np.array(params.color_light, dtype=np.uint8)
 
-    chromatin = np.zeros((nuc_h, nuc_w, 3), dtype=np.uint8)
-    chromatin[combined > params.threshold] = dark
-    chromatin[combined <= params.threshold] = light
+    chromatin = np.zeros((nuc_h, nuc_w, 4), dtype=np.uint8)
+    mask_dark = combined > params.threshold
+    for ch in range(3):
+        chromatin[:, :, ch] = np.where(mask_dark, dark[ch], light[ch])
+    chromatin[:, 3] = 255  # fully opaque inside nucleus
 
     # Place chromatin into full-size result
-    result = np.zeros((h, w, 3), dtype=np.uint8)
+    result = np.zeros((h, w, 4), dtype=np.uint8)
     result[y_min : y_max + 1, x_min : x_max + 1] = chromatin
 
-    # Zero out exterior (safety — should already be zero)
-    result[~nucleus_mask] = 0
+    # Alpha=0 outside nucleus (safety — should already be zero)
+    result[~nucleus_mask, 3] = 0
 
     return result
 

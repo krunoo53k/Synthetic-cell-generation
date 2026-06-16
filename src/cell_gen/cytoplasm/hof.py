@@ -6,7 +6,7 @@ import numpy as np
 import numpy.typing as npt
 from skimage import draw  # type: ignore[reportUnknownVariableType]
 
-from cell_gen.types import RGB, WBCType
+from cell_gen.types import RGBA, WBCType
 
 __all__: list[str] = ["render_perinuclear_hof"]
 
@@ -42,7 +42,7 @@ def render_perinuclear_hof(
         rng: Random number generator.
 
     Returns:
-        Image with perinuclear Hof rendered (if present).
+        Image with perinuclear Hof rendered (if present), as RGBA.
     """
     # Only apply to lymphocyte types
     if wbc_type not in (
@@ -111,14 +111,15 @@ def render_perinuclear_hof(
         coords = np.argwhere(apply_mask)
         # Lymphocyte base colour
         if wbc_type == WBCType.LYMPHOCYTE_LARGE:
-            base_color: RGB = (180, 200, 228)
+            base_color: RGBA = (180, 200, 228, 255)
         else:
-            base_color = (200, 216, 232)
+            base_color = (200, 216, 232, 255)
 
-        hof_color = (  # type: ignore[assignment]
+        hof_color: RGBA = (  # type: ignore[assignment]
             min(255, int(base_color[0] * _HOF_LIGHTEN_FACTOR)),
             min(255, int(base_color[1] * _HOF_LIGHTEN_FACTOR)),
             min(255, int(base_color[2] * _HOF_LIGHTEN_FACTOR)),
+            128,  # semi-transparent
         )
 
         for c in range(3):
@@ -130,5 +131,7 @@ def render_perinuclear_hof(
             image[coords[:, 0], coords[:, 1], c] = clipped.astype(  # type: ignore[index]
                 np.uint8
             )
+        # Set alpha on hof region
+        image[coords[:, 0], coords[:, 1], 3] = 255
 
     return image

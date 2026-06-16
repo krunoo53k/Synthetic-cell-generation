@@ -5,8 +5,8 @@ import numpy as np
 from cell_gen.nucleus.membrane import render_nuclear_membrane
 
 
-def test_render_nuclear_membrane_returns_rgb(rng: np.random.Generator) -> None:
-    """Nuclear membrane returns RGB array."""
+def test_render_nuclear_membrane_returns_rgba(rng: np.random.Generator) -> None:
+    """Nuclear membrane returns RGBA array."""
     mask = np.zeros((64, 64), dtype=np.bool_)
     mask[16:48, 16:48] = True
     result = render_nuclear_membrane(
@@ -15,7 +15,7 @@ def test_render_nuclear_membrane_returns_rgb(rng: np.random.Generator) -> None:
     )
     assert isinstance(result, np.ndarray)
     assert result.dtype == np.uint8
-    assert result.shape == (64, 64, 3)
+    assert result.shape == (64, 64, 4)
 
 
 def test_render_nuclear_membrane_boundary_only(rng: np.random.Generator) -> None:

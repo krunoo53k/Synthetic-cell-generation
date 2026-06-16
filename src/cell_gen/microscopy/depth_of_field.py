@@ -19,10 +19,10 @@ def apply_depth_of_field_blur(
 
     Blur is strongest at the image center and falls off towards
     the edges, simulating a microscope objective's shallow depth
-    of field.
+    of field. Alpha channel is preserved unblurred.
 
     Args:
-        image: RGB image array.
+        image: RGBA image array.
         center_x: X coordinate of the focal plane centre.
         center_y: Y coordinate of the focal plane centre.
         blur_radius: Maximum blur radius in pixels.
@@ -58,9 +58,12 @@ def apply_depth_of_field_blur(
     # Blend original and blurred based on local kernel size
     blend_ratio = kernel_sizes / max(blur_radius, 1.0)
     blend_ratio = blend_ratio[:, :, np.newaxis]
-    result = (
-        (1 - blend_ratio) * image.astype(np.float64) + blend_ratio * blurred.astype(np.float64)
+    result[:, :, :3] = (
+        (1 - blend_ratio) * image[:, :, :3].astype(np.float64)
+        + blend_ratio * blurred[:, :, :3].astype(np.float64)
     ).astype(np.uint8)
+    # Preserve alpha channel unblurred
+    result[:, :, 3] = image[:, :, 3]
 
     return result
 
@@ -69,11 +72,11 @@ def _gaussian_blur(image: UInt8Array, radius: int) -> UInt8Array:
     """Apply a Gaussian blur with a given radius.
 
     Args:
-        image: RGB image array.
+        image: RGBA image array.
         radius: Blur radius (kernel size = 2*radius + 1).
 
     Returns:
-        Blurred image array.
+        Blurred image array (alpha preserved).
     """
     kernel_size = 2 * radius + 1
     kernel = _gaussian_kernel(kernel_size)
@@ -91,6 +94,8 @@ def _gaussian_blur(image: UInt8Array, radius: int) -> UInt8Array:
             .reshape(channel.shape)
             .astype(np.uint8)
         )
+    # Preserve alpha channel
+    result[:, :, 3] = image[:, :, 3]
 
     return result
 
