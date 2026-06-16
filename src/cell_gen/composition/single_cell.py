@@ -4,6 +4,7 @@ import numpy as np
 import numpy.typing as npt
 from skimage import draw  # type: ignore[reportUnknownVariableType]
 
+from cell_gen.color.palette import BACKGROUND
 from cell_gen.color.stain import (
     apply_gaussian_noise,
     apply_stain_precipitate,
@@ -218,26 +219,32 @@ def generate_single_cell(
 
     # --- Step 11: Apply microscopy effects ---
 
-    # 11a: Stain variation (SPEC §7.4) — colour noise, stain gradient, precipitate
+    # 11a: Composite onto slide background so microscopy effects
+    # (vignette, DoF) have something to act on — SPEC §7.1, §8
+    bg = np.full((h, w, 4), (*BACKGROUND, 255), dtype=np.uint8)
+    image = _alpha_over(image.astype(np.float64), bg.astype(np.float64))
+    image = np.clip(image, 0, 255).astype(np.uint8)
+
+    # 11b: Stain variation (SPEC §7.4) — colour noise, stain gradient, precipitate
     image = apply_gaussian_noise(image=image, rng=rng)
     image = apply_uneven_staining(image=image, rng=rng)
     image = apply_stain_precipitate(image=image, rng=rng)
 
-    # 11b: Depth of field blur — region-based per SPEC §8.2
+    # 11c: Depth of field blur — region-based per SPEC §8.2
     image = apply_depth_of_field_blur(
         image=image,
         nucleus_mask=nucleus_mask,
         cytoplasm_mask=cytoplasm_mask,
     )
 
-    # 11c: Illumination (vignette + directional bias + centre gradient) — SPEC §8.3
+    # 11d: Illumination (vignette + directional bias + centre gradient) — SPEC §8.3
     image = apply_illumination(
         image=image,
         center_x=center_x,
         center_y=center_y,
     )
 
-    # 11d: Optical artifacts + resolution limit — SPEC §8.1, §8.4
+    # 11e: Optical artifacts + resolution limit — SPEC §8.1, §8.4
     image = apply_artifacts(image=image, rng=rng)
 
     return image
