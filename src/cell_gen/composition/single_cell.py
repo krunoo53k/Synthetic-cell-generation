@@ -40,6 +40,7 @@ def generate_single_cell(
     wbc_type: WBCType,
     image_size: tuple[int, int] = (512, 512),
     rng: np.random.Generator | None = None,
+    apply_microscopy: bool = True,
 ) -> UInt8Array:
     """Generate a synthetic single-cell image.
 
@@ -50,6 +51,10 @@ def generate_single_cell(
         wbc_type: Type of white blood cell to generate.
         image_size: Output image dimensions (height, width) in pixels.
         rng: Random number generator. If None, uses seed 42.
+        apply_microscopy: If True, apply stain variation, DoF blur,
+            illumination, and optical artifacts. Set False when the cell
+            will be composited into a blood smear where global effects
+            should be applied to the full composite instead.
 
     Returns:
         RGBA image array (uint8, shape=(height, width, 4)).
@@ -230,27 +235,28 @@ def generate_single_cell(
     image = _alpha_over(image.astype(np.float64), bg.astype(np.float64))
     image = np.clip(image, 0, 255).astype(np.uint8)
 
-    # 11b: Stain variation (SPEC §7.4) — colour noise, stain gradient, precipitate
-    image = apply_gaussian_noise(image=image, rng=rng)
-    image = apply_uneven_staining(image=image, rng=rng)
-    image = apply_stain_precipitate(image=image, rng=rng)
+    if apply_microscopy:
+        # 11b: Stain variation (SPEC §7.4) — colour noise, stain gradient, precipitate
+        image = apply_gaussian_noise(image=image, rng=rng)
+        image = apply_uneven_staining(image=image, rng=rng)
+        image = apply_stain_precipitate(image=image, rng=rng)
 
-    # 11c: Depth of field blur — region-based per SPEC §8.2
-    image = apply_depth_of_field_blur(
-        image=image,
-        nucleus_mask=nucleus_mask,
-        cytoplasm_mask=cytoplasm_mask,
-    )
+        # 11c: Depth of field blur — region-based per SPEC §8.2
+        image = apply_depth_of_field_blur(
+            image=image,
+            nucleus_mask=nucleus_mask,
+            cytoplasm_mask=cytoplasm_mask,
+        )
 
-    # 11d: Illumination (vignette + directional bias + centre gradient) — SPEC §8.3
-    image = apply_illumination(
-        image=image,
-        center_x=center_x,
-        center_y=center_y,
-    )
+        # 11d: Illumination (vignette + directional bias + centre gradient) — SPEC §8.3
+        image = apply_illumination(
+            image=image,
+            center_x=center_x,
+            center_y=center_y,
+        )
 
-    # 11e: Optical artifacts + resolution limit — SPEC §8.1, §8.4
-    image = apply_artifacts(image=image, rng=rng)
+        # 11e: Optical artifacts + resolution limit — SPEC §8.1, §8.4
+        image = apply_artifacts(image=image, rng=rng)
 
     return image
 

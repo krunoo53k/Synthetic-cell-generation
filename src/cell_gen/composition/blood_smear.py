@@ -4,6 +4,9 @@ import numpy as np
 
 from cell_gen.color.palette import BACKGROUND
 from cell_gen.composition.single_cell import generate_single_cell
+from cell_gen.microscopy.artifacts import apply_artifacts
+from cell_gen.microscopy.depth_of_field import apply_depth_of_field_blur
+from cell_gen.microscopy.illumination import apply_illumination
 from cell_gen.types import UInt8Array, WBCType
 
 __all__: list[str] = ["generate_blood_smear"]
@@ -19,6 +22,11 @@ def generate_blood_smear(
     Places multiple cells at random positions on a background,
     simulating a blood smear slide. Uses alpha-over compositing
     for proper blending of overlapping cells.
+
+    Microscopy effects (DoF blur, illumination/vignette, optical
+    artifacts) are applied to the full composite image so that
+    vignette and depth-of-field behave consistently across all
+    cells on the slide — SPEC §8.
 
     Args:
         image_size: Output image dimensions (height, width) in pixels.
@@ -46,6 +54,10 @@ def generate_blood_smear(
     # Start with opaque background
     image = np.full((h, w, 4), (*BACKGROUND, 255), dtype=np.uint8)
 
+    # Track combined masks for global DoF blur
+    combined_nucleus_mask = np.zeros((h, w), dtype=np.bool_)
+    combined_cytoplasm_mask = np.zeros((h, w), dtype=np.bool_)
+
     # Generate cells and place them
     for wbc_type, count in cell_counts.items():
         for _ in range(count):
@@ -53,6 +65,7 @@ def generate_blood_smear(
                 wbc_type=wbc_type,
                 image_size=(256, 256),
                 rng=rng,
+                apply_microscopy=False,
             )
 
             # Random position
@@ -94,4 +107,61 @@ def generate_blood_smear(
                 np.round(result_a * 255), 0, 255
             ).astype(np.uint8)
 
+            # Track masks for global DoF
+            cell_alpha = cell[:cell_h, :cell_w, 3].astype(np.bool_)
+            combined_cytoplasm_mask[y_offset:y_end, x_offset:x_end] |= cell_alpha
+            # Nucleus is the darkest part of the cell — approximate by dark pixels
+            cell_rgb = cell[:cell_h, :cell_w, :3].astype(np.float64)
+            cell_gray = cell_rgb.mean(axis=2)
+            cell_nucleus_approx = (cell_gray < 150) & cell_alpha
+            combined_nucleus_mask[y_offset:y_end, x_offset:x_end] |= cell_nucleus_approx
+
+    # Cytoplasm = cell region minus nucleus region
+    cytoplasm_mask = combined_cytoplasm_mask & ~combined_nucleus_mask
+
+    # --- Apply global microscopy effects to the full composite ---
+
+    # Stain variation (SPEC §7.4) — colour noise, stain gradient, precipitate
+    image = _apply_gaussian_noise(image=image, rng=rng)
+    image = _apply_uneven_staining(image=image, rng=rng)
+    image = _apply_stain_precipitate(image=image, rng=rng)
+
+    # Depth of field blur — region-based per SPEC §8.2
+    image = apply_depth_of_field_blur(
+        image=image,
+        nucleus_mask=combined_nucleus_mask,
+        cytoplasm_mask=cytoplasm_mask,
+    )
+
+    # Illumination (vignette + directional bias + centre gradient) — SPEC §8.3
+    image = apply_illumination(
+        image=image,
+        center_x=float(w) / 2.0,
+        center_y=float(h) / 2.0,
+    )
+
+    # Optical artifacts + resolution limit — SPEC §8.1, §8.4
+    image = apply_artifacts(image=image, rng=rng)
+
     return image
+
+
+def _apply_gaussian_noise(image: UInt8Array, rng: np.random.Generator) -> UInt8Array:
+    """Apply stain colour noise for blood smear compositing."""
+    from cell_gen.color.stain import apply_gaussian_noise as _ao
+
+    return _ao(image=image, rng=rng)
+
+
+def _apply_uneven_staining(image: UInt8Array, rng: np.random.Generator) -> UInt8Array:
+    """Apply uneven staining for blood smear compositing."""
+    from cell_gen.color.stain import apply_uneven_staining as _ao
+
+    return _ao(image=image, rng=rng)
+
+
+def _apply_stain_precipitate(image: UInt8Array, rng: np.random.Generator) -> UInt8Array:
+    """Apply stain precipitate for blood smear compositing."""
+    from cell_gen.color.stain import apply_stain_precipitate as _ao
+
+    return _ao(image=image, rng=rng)
