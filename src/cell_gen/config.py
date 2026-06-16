@@ -336,3 +336,26 @@ STAIN_PRECIPITATE_OPACITY_MIN: Final[float] = 0.3
 STAIN_PRECIPITATE_OPACITY_MAX: Final[float] = 0.8
 STAIN_PRECIPITATE_COLOR: Final[tuple[int, int, int]] = (16, 8, 32)
 UNEVEN_STAIN_BRIGHTNESS_VAR: Final[float] = 0.05
+
+# ============================================================
+# Blood smear composition — per SPEC §9
+# ============================================================
+
+# Canvas size — per SPEC §8.1
+BLOOD_SMEAR_CANVAS_SIZE: Final[tuple[int, int]] = (1024, 1024)
+
+# WBC count per smear — per SPEC §9
+BLOOD_SMEAR_WBC_COUNT_MIN: Final[int] = 5
+BLOOD_SMEAR_WBC_COUNT_MAX: Final[int] = 20
+
+# RBC count per smear — per SPEC §9
+BLOOD_SMEAR_RBC_COUNT_MIN: Final[int] = 200
+BLOOD_SMEAR_RBC_COUNT_MAX: Final[int] = 500
+
+# RBC dimensions — per SPEC §9
+RBC_DIAMETER_UM_MIN: Final[float] = 6.0
+RBC_DIAMETER_UM_MAX: Final[float] = 8.0
+
+# Cell placement — per IMPLEMENTATION_GUIDE Phase 6
+MAX_CELL_OVERLAP_FRACTION: Final[float] = 0.20
+CELL_ROTATION_RANGE_DEG: Final[float] = 360.0
