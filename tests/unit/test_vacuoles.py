@@ -27,7 +27,8 @@ class TestGenerateVacuoles:
     def test_returns_empty_for_zero_count(self) -> None:
         """Basophil should return empty (0 vacuoles per config)."""
         cell_mask, nucleus_mask = _make_mask()
-        result = generate_vacuoles(cell_mask, nucleus_mask, WBCType.BASOPHIL, np.random.default_rng(0))
+        rng = np.random.default_rng(0)
+        result = generate_vacuoles(cell_mask, nucleus_mask, WBCType.BASOPHIL, rng)
         assert result == []
 
     def test_returns_correct_count_for_monocyte(self) -> None:
@@ -105,7 +106,7 @@ class TestGenerateVacuoles:
         v1 = generate_vacuoles(cell_mask, nucleus_mask, WBCType.MONOCYTE, rng1)
         v2 = generate_vacuoles(cell_mask, nucleus_mask, WBCType.MONOCYTE, rng2)
         assert len(v1) == len(v2)
-        for a, b in zip(v1, v2):
+        for a, b in zip(v1, v2, strict=True):
             assert a.x == pytest.approx(b.x, abs=0.01)
             assert a.y == pytest.approx(b.y, abs=0.01)
             assert a.radius == pytest.approx(b.radius, abs=0.01)
@@ -155,6 +156,7 @@ class TestRenderVacuoles:
     def test_vacuole_fill_color_matches_palette(self) -> None:
         """Vacuole fill color should match the palette value."""
         from cell_gen.color.palette import CELL_PALETTE
+
         expected = CELL_PALETTE[WBCType.MONOCYTE]["vacuoles"]
         image = np.zeros((512, 512, 3), dtype=np.uint8)
         vacuoles = [Vacuole(x=256.0, y=256.0, radius=10.0, aspect=1.0)]

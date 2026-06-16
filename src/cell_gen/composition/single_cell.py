@@ -157,7 +157,7 @@ def generate_single_cell(
         nucleus_centre_px=nucleus_centre_px,
     )
 
-  # Start with nucleus, then alpha-over cytoplasm in cytoplasm region
+    # Start with nucleus, then alpha-over cytoplasm in cytoplasm region
     image = np.where(
         nucleus_mask[:, :, np.newaxis],
         nucleus_image.astype(np.float64),
