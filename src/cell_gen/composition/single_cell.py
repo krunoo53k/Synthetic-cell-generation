@@ -229,13 +229,13 @@ def generate_single_cell(
 
     # --- Step 11: Apply microscopy effects ---
 
-    # 11a: Composite onto slide background so microscopy effects
-    # (vignette, DoF) have something to act on — SPEC §7.1, §8
-    bg = np.full((h, w, 4), (*BACKGROUND, 255), dtype=np.uint8)
-    image = _alpha_over(image.astype(np.float64), bg.astype(np.float64))
-    image = np.clip(image, 0, 255).astype(np.uint8)
-
     if apply_microscopy:
+        # 11a: Composite onto slide background so microscopy effects
+        # (vignette, DoF) have something to act on — SPEC §7.1, §8
+        bg = np.full((h, w, 4), (*BACKGROUND, 255), dtype=np.uint8)
+        image = _alpha_over(image.astype(np.float64), bg.astype(np.float64))
+        image = np.clip(image, 0, 255).astype(np.uint8)
+
         # 11b: Stain variation (SPEC §7.4) — colour noise, stain gradient, precipitate
         image = apply_gaussian_noise(image=image, rng=rng)
         image = apply_uneven_staining(image=image, rng=rng)
