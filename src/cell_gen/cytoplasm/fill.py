@@ -6,10 +6,6 @@ import numpy as np
 import numpy.typing as npt
 
 from cell_gen.color.palette import CELL_PALETTE
-from cell_gen.config import (
-    CELL_RADIUS_UM,
-    MICROSCOPE_RESOLUTION_UM_PER_PX,
-)
 from cell_gen.types import WBCType
 
 __all__: list[str] = ["render_cytoplasm"]
@@ -65,9 +61,15 @@ def render_cytoplasm(
     x_idx = np.arange(w, dtype=np.float64)[np.newaxis, :]
     dist_from_centre = np.sqrt((x_idx - centre_x) ** 2 + (y_idx - centre_y) ** 2)
 
-    # Max possible distance (cell boundary) for normalisation
-    cell_radius_um = CELL_RADIUS_UM.get(wbc_type, 7.0)
-    max_dist = cell_radius_um / MICROSCOPE_RESOLUTION_UM_PER_PX
+    # Max distance from nucleus centre to any cytoplasm pixel (computed from mask)
+    cyto_coords = np.argwhere(cytoplasm_mask)
+    if len(cyto_coords) > 0:
+        cyto_dist = dist_from_centre[cyto_coords[:, 0], cyto_coords[:, 1]]
+        max_dist = float(cyto_dist.max())
+    else:
+        max_dist = 1.0
+
+    # Normalise distance to [0, 1] range
     norm_dist = dist_from_centre / max_dist if max_dist > 0 else np.zeros((h, w), dtype=np.float64)
 
     # Radial gradient: brighter near nucleus (low norm_dist), darker at edge

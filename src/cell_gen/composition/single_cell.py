@@ -5,7 +5,6 @@ import numpy.typing as npt
 from skimage import draw  # type: ignore[reportUnknownVariableType]
 
 from cell_gen.config import (
-    CELL_RADIUS_UM,
     MICROSCOPE_RESOLUTION_UM_PER_PX,
     NEUTROPHIL_FILAMENT_WIDTH_UM_MAX,
     NEUTROPHIL_FILAMENT_WIDTH_UM_MIN,
@@ -56,9 +55,11 @@ def generate_single_cell(
     center_x = float(w) / 2.0
     center_y = float(h) / 2.0
 
-    # Convert cell radius from microns to pixels
-    cell_radius_um = CELL_RADIUS_UM.get(wbc_type, 7.0)
-    cell_radius_px = cell_radius_um / MICROSCOPE_RESOLUTION_UM_PER_PX
+    # Scale cell radius to fill 30-60% of canvas width per SPEC §8.1
+    # Use 40% as target (midpoint of 30-60% range)
+    canvas_min = min(w, h)
+    target_cell_diameter_px = canvas_min * 0.40
+    cell_radius_px = target_cell_diameter_px / 2.0
 
     # --- Step 1: Generate cell boundary ---
     cell_boundary = generate_cell_boundary(
@@ -156,7 +157,7 @@ def generate_single_cell(
         nucleus_centre_px=nucleus_centre_px,
     )
 
-    # Start with nucleus, then alpha-over cytoplasm in cytoplasm region
+  # Start with nucleus, then alpha-over cytoplasm in cytoplasm region
     image = np.where(
         nucleus_mask[:, :, np.newaxis],
         nucleus_image.astype(np.float64),
@@ -164,7 +165,7 @@ def generate_single_cell(
     )
     image = _alpha_over(cytoplasm.astype(np.float64), image)
 
-    # --- Step 8: Apply ground-glass texture (monocytes) ---
+    # --- Step 7: Apply ground-glass texture (monocytes) ---
     cytoplasm_mask: npt.NDArray[np.bool_] = (cell_mask & ~nucleus_mask).astype(np.bool_)
     image = apply_ground_glass_texture(
         image=image.astype(np.uint8),
