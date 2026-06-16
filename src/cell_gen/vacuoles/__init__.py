@@ -1,3 +1,5 @@
 from __future__ import annotations
 
-__all__: list[str] = []
+from cell_gen.vacuoles.render import Vacuole, generate_vacuoles, render_vacuoles
+
+__all__: list[str] = ["Vacuole", "generate_vacuoles", "render_vacuoles"]

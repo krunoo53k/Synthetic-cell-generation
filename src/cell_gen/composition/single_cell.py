@@ -26,7 +26,7 @@ from cell_gen.nucleus.shapes import (
 from cell_gen.nucleus.shapes import generate_nucleus_shape
 from cell_gen.shapes.parametric import generate_cell_boundary
 from cell_gen.types import UInt8Array, WBCType
-from cell_gen.vacuoles.render import place_and_render_vacuoles
+from cell_gen.vacuoles.render import generate_vacuoles, render_vacuoles
 
 __all__: list[str] = ["generate_single_cell"]
 
@@ -198,12 +198,16 @@ def generate_single_cell(
     )
 
     # --- Step 10: Place and render vacuoles ---
-    image = place_and_render_vacuoles(
-        image=image,
+    vacuoles = generate_vacuoles(
         cytoplasm_mask=cytoplasm_mask,
         nucleus_mask=nucleus_mask,
         wbc_type=wbc_type,
         rng=rng,
+    )
+    image = render_vacuoles(
+        image=image,
+        vacuoles=vacuoles,
+        wbc_type=wbc_type,
     )
 
     # --- Step 11: Apply microscopy effects ---

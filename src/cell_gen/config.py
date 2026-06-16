@@ -282,7 +282,7 @@ VACUOLE_COUNT: Final[dict[WBCType, tuple[int, int]]] = {
     WBCType.NEUTROPHIL: (0, 2),
     WBCType.EOSINOPHIL: (0, 1),
     WBCType.BASOPHIL: (0, 0),
-    WBCType.MONOCYTE: (2, 8),
+    WBCType.MONOCYTE: (3, 15),
     WBCType.LYMPHOCYTE_SMALL: (0, 0),
     WBCType.LYMPHOCYTE_LARGE: (0, 1),
     WBCType.BAND_NEUTROPHIL: (0, 2),
@@ -291,7 +291,7 @@ VACUOLE_COUNT: Final[dict[WBCType, tuple[int, int]]] = {
 VACUOLE_RADIUS_UM: Final[dict[WBCType, tuple[float, float]]] = {
     WBCType.NEUTROPHIL: (0.5, 1.5),
     WBCType.EOSINOPHIL: (1.0, 2.0),
-    WBCType.MONOCYTE: (1.0, 3.0),
+    WBCType.MONOCYTE: (0.5, 4.0),
     WBCType.LYMPHOCYTE_LARGE: (0.5, 1.0),
     WBCType.BAND_NEUTROPHIL: (0.5, 1.5),
 }
