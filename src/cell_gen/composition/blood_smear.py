@@ -69,15 +69,26 @@ def generate_blood_smear(
             cell_h = y_end - y_offset
             cell_w = x_end - x_offset
 
-            # Create alpha mask from cell (non-background pixels)
-            cell_mask = np.any(cell != BACKGROUND, axis=2)
+            # Create alpha mask from cell (non-zero pixels)
+            cell_mask = np.any(cell > 0, axis=2)
             cell_mask = cell_mask[:cell_h, :cell_w]
 
-            # Blend
+            # Soften mask edges for anti-aliased compositing
+            # Distance transform gives distance from each pixel to nearest background pixel
+            if np.any(cell_mask):
+                from scipy.ndimage import distance_transform_edt  # type: ignore[import-not-found]
+
+                dist = distance_transform_edt(cell_mask)  # pyright: ignore[reportUnknownVariableType]
+                # Use a 3px falloff zone for smooth edges
+                alpha = np.clip(dist / 3.0, 0.0, 1.0)  # pyright: ignore[reportOperatorIssue]
+            else:
+                alpha = cell_mask.astype(np.float64)  # pyright: ignore[reportUnknownMemberType]
+
+            # Blend with alpha
             for c in range(3):
-                image[y_offset:y_end, x_offset:x_end, c] = (
-                    image[y_offset:y_end, x_offset:x_end, c] * (1 - cell_mask.astype(np.float64))
-                    + cell[:cell_h, :cell_w, c].astype(np.float64) * cell_mask.astype(np.float64)
-                ).astype(np.uint8)
+                cell_channel = cell[:cell_h, :cell_w, c].astype(np.float64)
+                bg_channel = image[y_offset:y_end, x_offset:x_end, c].astype(np.float64)
+                blended = bg_channel * (1 - alpha) + cell_channel * alpha
+                image[y_offset:y_end, x_offset:x_end, c] = blended.astype(np.uint8)  # pyright: ignore[reportUnknownMemberType]
 
     return image
