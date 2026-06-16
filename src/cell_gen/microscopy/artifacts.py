@@ -1,79 +1,239 @@
 from __future__ import annotations
 
 import numpy as np
+import numpy.typing as npt
+from scipy.ndimage import convolve, gaussian_filter  # type: ignore[import-untyped]
 
+from cell_gen.config import (
+    CHROMATIC_ABERRATION_SHIFT,
+    CHROMATIC_ABERRATION_SIGMA,
+    DUST_SCRATCH_COUNT_MAX,
+    DUST_SCRATCH_COUNT_MIN,
+    DUST_SCRATCH_OPACITY_MAX,
+    DUST_SCRATCH_OPACITY_MIN,
+    DUST_SCRATCH_SIZE_MAX_PX,
+    DUST_SCRATCH_SIZE_MIN_PX,
+    RESOLUTION_LIMIT_SIGMA,
+    SPHERICAL_ABERRATION_EDGE_FACTOR,
+)
 from cell_gen.types import UInt8Array
 
-__all__: list[str] = ["apply_compression_artifacts", "apply_sensor_noise"]
+__all__: list[str] = [
+    "apply_artifacts",
+    "apply_chromatic_aberration",
+    "apply_dust_and_scratches",
+    "apply_resolution_limit",
+    "apply_spherical_aberration",
+]
 
 
-def apply_sensor_noise(
+def apply_resolution_limit(
     image: UInt8Array,
-    sigma: float = 2.0,
-    rng: np.random.Generator | None = None,
+    sigma: float = RESOLUTION_LIMIT_SIGMA,
 ) -> UInt8Array:
-    """Add Gaussian sensor noise to simulate camera sensor grain.
+    """Apply a final mild Gaussian blur to simulate optical resolution limit.
+
+    Per SPEC §8.1: features smaller than 0.2 um should not be sharply
+    resolved. At 0.25 um/pixel, this corresponds to sigma = 0.4 px.
 
     Args:
-        image: RGBA image array.
-        sigma: Standard deviation of the Gaussian noise.
-        rng: Random number generator. If None, uses a fixed seed.
+        image: RGBA image array (H, W, 4) uint8.
+        sigma: Gaussian blur sigma in pixels.
 
     Returns:
-        Image with sensor noise applied (alpha preserved).
+        Blurred RGBA image (uint8, same shape).
+    """
+    result = np.empty_like(image)
+    for ch in range(3):
+        result[:, :, ch] = gaussian_filter(image[:, :, ch].astype(np.float64), sigma=sigma).astype(
+            np.uint8
+        )
+    result[:, :, 3] = image[:, :, 3]  # alpha untouched
+    return result
+
+
+def apply_chromatic_aberration(
+    image: UInt8Array,
+    shift: float = CHROMATIC_ABERRATION_SHIFT,
+    sigma: float = CHROMATIC_ABERRATION_SIGMA,
+) -> UInt8Array:
+    """Apply chromatic aberration at high-contrast edges.
+
+    Per SPEC §8.4: R channel shifted +0.5 px right, B channel shifted
+    -0.5 px left. Applied only at high-contrast edges using a Sobel
+    edge mask to avoid colour fringing in flat regions.
+
+    Args:
+        image: RGBA image array (H, W, 4) uint8.
+        shift: Shift amount in pixels (0.5 per SPEC).
+        sigma: Sigma for edge detection smoothing.
+
+    Returns:
+        RGBA image with chromatic aberration applied (uint8).
+    """
+    # Compute luminance for edge detection
+    luminance = (
+        0.299 * image[:, :, 0].astype(np.float64)
+        + 0.587 * image[:, :, 1].astype(np.float64)
+        + 0.114 * image[:, :, 2].astype(np.float64)
+    )
+
+    # Smooth then compute edge magnitude via Sobel convolution
+    smoothed = gaussian_filter(luminance, sigma=sigma)
+    sobel_x = np.array([[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]], dtype=np.float64)
+    sobel_y = np.array([[-1, -2, -1], [0, 0, 0], [1, 2, 1]], dtype=np.float64)
+    gx = convolve(smoothed, sobel_x, mode="reflect")
+    gy = convolve(smoothed, sobel_y, mode="reflect")
+    edge_mag = np.sqrt(gx**2 + gy**2)
+
+    # Threshold: only apply at edges above 30% of max edge magnitude
+    threshold = edge_mag.max() * 0.3
+    edge_mask = edge_mag > threshold
+
+    # Shift R channel right, B channel left
+    r = image[:, :, 0].astype(np.float64)
+    b = image[:, :, 2].astype(np.float64)
+
+    r_shifted = np.roll(r, round(shift), axis=1)
+    b_shifted = np.roll(b, -round(shift), axis=1)
+
+    # Blend shifted channels only at edges
+    result = image.copy()
+    result[:, :, 0] = np.where(edge_mask, r_shifted, r).astype(np.uint8)
+    result[:, :, 2] = np.where(edge_mask, b_shifted, b).astype(np.uint8)
+
+    return result
+
+
+def apply_spherical_aberration(
+    image: UInt8Array,
+    centre_sigma: float = 0.3,
+    edge_factor: float = SPHERICAL_ABERRATION_EDGE_FACTOR,
+) -> UInt8Array:
+    """Apply spherical aberration: increasing blur toward image edges.
+
+    Per SPEC §8.4: sigma_edge = sigma_centre x (1 + d_from_centre x 0.02).
+
+    Args:
+        image: RGBA image array (H, W, 4) uint8.
+        centre_sigma: Base blur sigma at image centre.
+        edge_factor: Multiplier for distance-based sigma increase.
+
+    Returns:
+        RGBA image with spherical aberration applied (uint8).
+    """
+    h, w = image.shape[:2]
+    cx, cy = w / 2, h / 2
+
+    y_idx = np.arange(h, dtype=np.float64)[:, np.newaxis]
+    x_idx = np.arange(w, dtype=np.float64)[np.newaxis, :]
+    dist = np.sqrt((x_idx - cx) ** 2 + (y_idx - cy) ** 2)
+    max_dist = np.sqrt(cx**2 + cy**2)
+    normalised_dist = dist / max(max_dist, 1.0)
+
+    sigma_map = centre_sigma * (1.0 + normalised_dist * edge_factor)
+
+    # Normalize to [0, 1] blend factor for scipy compatibility
+    max_sigma = sigma_map.max()
+    blend = sigma_map / max(max_sigma, 1e-6)
+    blend = np.clip(blend, 0.0, 1.0)
+
+    # Apply max blur to RGB channels
+    blurred = np.empty_like(image)
+    for ch in range(3):
+        blurred[:, :, ch] = gaussian_filter(
+            image[:, :, ch].astype(np.float64), sigma=float(max_sigma)
+        ).astype(np.uint8)
+    blurred[:, :, 3] = image[:, :, 3]
+
+    # Blend original with blurred based on sigma map
+    blend_3 = blend[:, :, np.newaxis]
+    result = (
+        (1.0 - blend_3) * image.astype(np.float64) + blend_3 * blurred.astype(np.float64)
+    ).astype(np.uint8)
+    result[:, :, 3] = image[:, :, 3]
+    return result
+
+
+def apply_dust_and_scratches(
+    image: UInt8Array,
+    count: int | None = None,
+    rng: np.random.Generator | None = None,
+) -> UInt8Array:
+    """Add random dark pixels or short lines to simulate dust/scratches.
+
+    Per SPEC §8.4: 5-15 random dark pixels or short lines;
+    size 1-3 px; colour (0, 0, 0); opacity 0.5-1.0.
+
+    Args:
+        image: RGBA image array (H, W, 4) uint8.
+        count: Number of dust/scratch marks. Defaults to random in [5, 15].
+        rng: Random number generator.
+
+    Returns:
+        RGBA image with dust/scratches overlaid (uint8).
     """
     if rng is None:
         rng = np.random.default_rng(42)
+    if count is None:
+        count = int(rng.integers(DUST_SCRATCH_COUNT_MIN, DUST_SCRATCH_COUNT_MAX + 1))
 
-    noise = rng.normal(0, sigma, (*image.shape[:2], 3)).astype(np.int16)
-    result = image.astype(np.int16)
-    result[:, :, :3] += noise
-    result[:, :, 3] = image[:, :, 3]  # preserve alpha
-    clipped = np.clip(result, 0, 255)
-    return clipped.astype(np.uint8)
-
-
-def apply_compression_artifacts(
-    image: UInt8Array,
-    quality: int = 95,
-) -> UInt8Array:
-    """Simulate JPEG compression artifacts.
-
-    Applies downsampling and upsampling to mimic JPEG's block-based
-    compression, creating visible blocking at lower qualities.
-    Alpha channel is preserved.
-
-    Args:
-        image: RGBA image array.
-        quality: JPEG quality factor (1-100). Higher = less compression.
-
-    Returns:
-        Image with compression artifacts.
-    """
     h, w = image.shape[:2]
-
-    # Block size increases as quality decreases
-    block_size = max(4, min(16, int(200 / quality)))
-
     result = image.copy()
 
-    # Pad image to block_size multiples
-    pad_h = (block_size - h % block_size) % block_size
-    pad_w = (block_size - w % block_size) % block_size
-    padded = np.pad(result, ((0, pad_h), (0, pad_w), (0, 0)), mode="edge")
+    for _ in range(count):
+        cx = int(rng.integers(0, w))  # pyright: ignore[reportUnknownArgumentType]
+        cy = int(rng.integers(0, h))  # pyright: ignore[reportUnknownArgumentType]
+        size = int(rng.integers(DUST_SCRATCH_SIZE_MIN_PX, DUST_SCRATCH_SIZE_MAX_PX + 1))
+        opacity = float(rng.uniform(DUST_SCRATCH_OPACITY_MIN, DUST_SCRATCH_OPACITY_MAX))
 
-    # Apply block averaging to RGB channels only
-    for c in range(3):
-        channel = padded[:, :, c].astype(np.float64)
-        for y in range(0, padded.shape[0], block_size):
-            for x in range(0, padded.shape[1], block_size):
-                block = channel[y : y + block_size, x : x + block_size]
-                mean_val = block.mean()
-                # Quantize to simulate DCT rounding
-                quantized = round(mean_val / 4) * 4
-                channel[y : y + block_size, x : x + block_size] = quantized
+        # Randomly choose: dot or short line
+        is_line = rng.random() > 0.5
+        if is_line:
+            angle = float(rng.integers(0, 4)) * np.pi / 2  # horizontal, vertical, or diagonal
+            for d in range(size * 2):
+                dx = int(d * np.cos(angle))
+                dy = int(d * np.sin(angle))
+                px, py = cx + dx, cy + dy
+                if 0 <= px < w and 0 <= py < h:
+                    result[py, px, 0] = max(0, int(result[py, px, 0] * (1 - opacity)))
+                    result[py, px, 1] = max(0, int(result[py, px, 1] * (1 - opacity)))
+                    result[py, px, 2] = max(0, int(result[py, px, 2] * (1 - opacity)))
+        else:
+            for dy in range(-size, size + 1):
+                for dx in range(-size, size + 1):
+                    if dx**2 + dy**2 <= size**2:
+                        px, py = cx + dx, cy + dy
+                        if 0 <= px < w and 0 <= py < h:
+                            result[py, px, 0] = max(0, int(result[py, px, 0] * (1 - opacity)))
+                            result[py, px, 1] = max(0, int(result[py, px, 1] * (1 - opacity)))
+                            result[py, px, 2] = max(0, int(result[py, px, 2] * (1 - opacity)))
 
-        padded[:, :, c] = channel
+    return result
 
-    # Crop back to original size
-    return padded[:h, :w, :]
+
+def apply_artifacts(
+    image: UInt8Array,
+    nucleus_mask: npt.NDArray[np.bool_] | None = None,
+    cytoplasm_mask: npt.NDArray[np.bool_] | None = None,
+    rng: np.random.Generator | None = None,
+) -> UInt8Array:
+    """Apply all microscopy optical artifacts in order.
+
+    Pipeline: resolution limit → chromatic aberration →
+    spherical aberration → dust/scratches.
+
+    Args:
+        image: RGBA image array (H, W, 4) uint8.
+        nucleus_mask: Optional nucleus mask (used for reference).
+        cytoplasm_mask: Optional cytoplasm mask (used for reference).
+        rng: Random number generator for dust/scratches.
+
+    Returns:
+        RGBA image with all artifacts applied (uint8).
+    """
+    result = apply_resolution_limit(image)
+    result = apply_chromatic_aberration(result)
+    result = apply_spherical_aberration(result)
+    result = apply_dust_and_scratches(result, rng=rng)
+    return result

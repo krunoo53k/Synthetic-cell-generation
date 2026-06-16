@@ -295,3 +295,44 @@ VACUOLE_RADIUS_UM: Final[dict[WBCType, tuple[float, float]]] = {
     WBCType.LYMPHOCYTE_LARGE: (0.5, 1.0),
     WBCType.BAND_NEUTROPHIL: (0.5, 1.5),
 }
+
+# ============================================================
+# Microscopy parameters — per SPEC §8
+# ============================================================
+
+# Depth of field Gaussian blur sigma values per region — per SPEC §8.2
+DOF_SIGMA_NUCLEUS: Final[float] = 0.3
+DOF_SIGMA_CYTOPLASM: Final[float] = 0.7
+DOF_SIGMA_PERIPHERY: Final[float] = 1.2
+DOF_SIGMA_BACKGROUND: Final[float] = 0.0
+
+# Illumination — per SPEC §8.3
+VIGNETTE_STRENGTH: Final[float] = 0.08
+DIRECTIONAL_BIAS_STRENGTH: Final[float] = 0.05
+CENTRE_BRIGHTNESS_VAR: Final[float] = 0.04
+
+# Resolution limit — per SPEC §8.1
+RESOLUTION_LIMIT_SIGMA: Final[float] = 0.4
+
+# Optical artifacts — per SPEC §8.4
+CHROMATIC_ABERRATION_SHIFT: Final[float] = 0.5
+CHROMATIC_ABERRATION_SIGMA: Final[float] = 0.2
+SPHERICAL_ABERRATION_EDGE_FACTOR: Final[float] = 0.02
+DUST_SCRATCH_COUNT_MIN: Final[int] = 5
+DUST_SCRATCH_COUNT_MAX: Final[int] = 15
+DUST_SCRATCH_SIZE_MIN_PX: Final[int] = 1
+DUST_SCRATCH_SIZE_MAX_PX: Final[int] = 3
+DUST_SCRATCH_OPACITY_MIN: Final[float] = 0.5
+DUST_SCRATCH_OPACITY_MAX: Final[float] = 1.0
+
+# Stain variation — per SPEC §7.4
+STAIN_NOISE_SIGMA_MIN: Final[float] = 5.0
+STAIN_NOISE_SIGMA_MAX: Final[float] = 10.0
+STAIN_PRECIPITATE_COUNT_MIN: Final[int] = 5
+STAIN_PRECIPITATE_COUNT_MAX: Final[int] = 20
+STAIN_PRECIPITATE_SIZE_UM_MIN: Final[float] = 0.5
+STAIN_PRECIPITATE_SIZE_UM_MAX: Final[float] = 2.0
+STAIN_PRECIPITATE_OPACITY_MIN: Final[float] = 0.3
+STAIN_PRECIPITATE_OPACITY_MAX: Final[float] = 0.8
+STAIN_PRECIPITATE_COLOR: Final[tuple[int, int, int]] = (16, 8, 32)
+UNEVEN_STAIN_BRIGHTNESS_VAR: Final[float] = 0.05

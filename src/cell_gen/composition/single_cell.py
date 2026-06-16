@@ -4,6 +4,11 @@ import numpy as np
 import numpy.typing as npt
 from skimage import draw  # type: ignore[reportUnknownVariableType]
 
+from cell_gen.color.stain import (
+    apply_gaussian_noise,
+    apply_stain_precipitate,
+    apply_uneven_staining,
+)
 from cell_gen.config import (
     MICROSCOPE_RESOLUTION_UM_PER_PX,
     NEUTROPHIL_FILAMENT_WIDTH_UM_MAX,
@@ -14,7 +19,7 @@ from cell_gen.cytoplasm.hof import render_perinuclear_hof
 from cell_gen.cytoplasm.texture import apply_ground_glass_texture
 from cell_gen.granules.placement import place_granules
 from cell_gen.granules.render import render_granules
-from cell_gen.microscopy.artifacts import apply_compression_artifacts, apply_sensor_noise
+from cell_gen.microscopy.artifacts import apply_artifacts
 from cell_gen.microscopy.depth_of_field import apply_depth_of_field_blur
 from cell_gen.microscopy.illumination import apply_illumination
 from cell_gen.nucleus.chromatin import generate_chromatin_texture
@@ -212,30 +217,28 @@ def generate_single_cell(
     )
 
     # --- Step 11: Apply microscopy effects ---
-    # Illumination (vignette)
+
+    # 11a: Stain variation (SPEC §7.4) — colour noise, stain gradient, precipitate
+    image = apply_gaussian_noise(image=image, rng=rng)
+    image = apply_uneven_staining(image=image, rng=rng)
+    image = apply_stain_precipitate(image=image, rng=rng)
+
+    # 11b: Depth of field blur — region-based per SPEC §8.2
+    image = apply_depth_of_field_blur(
+        image=image,
+        nucleus_mask=nucleus_mask,
+        cytoplasm_mask=cytoplasm_mask,
+    )
+
+    # 11c: Illumination (vignette + directional bias + centre gradient) — SPEC §8.3
     image = apply_illumination(
         image=image,
         center_x=center_x,
         center_y=center_y,
     )
 
-    # Depth of field blur
-    image = apply_depth_of_field_blur(
-        image=image,
-        center_x=center_x,
-        center_y=center_y,
-        blur_radius=2.0,
-    )
-
-    # Sensor noise
-    image = apply_sensor_noise(
-        image=image,
-        sigma=1.5,
-        rng=rng,
-    )
-
-    # Compression artifacts
-    image = apply_compression_artifacts(image, quality=95)
+    # 11d: Optical artifacts + resolution limit — SPEC §8.1, §8.4
+    image = apply_artifacts(image=image, rng=rng)
 
     return image
 
