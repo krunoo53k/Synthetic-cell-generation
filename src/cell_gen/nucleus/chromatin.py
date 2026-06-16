@@ -62,7 +62,7 @@ def generate_chromatin_texture(
     mask_dark = combined > params.threshold
     for ch in range(3):
         chromatin[:, :, ch] = np.where(mask_dark, dark[ch], light[ch])
-    chromatin[:, 3] = 255  # fully opaque inside nucleus
+    chromatin[:, :, 3] = 255  # fully opaque inside nucleus
 
     # Place chromatin into full-size result
     result = np.zeros((h, w, 4), dtype=np.uint8)

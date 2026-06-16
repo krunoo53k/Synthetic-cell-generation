@@ -14,8 +14,6 @@ from cell_gen.config import (
     NC_RATIO,
     NEUTROPHIL_LOBE_COUNT_MAX,
     NEUTROPHIL_LOBE_COUNT_MIN,
-    NEUTROPHIL_LOBE_SIZE_UM_MAX,
-    NEUTROPHIL_LOBE_SIZE_UM_MIN,
 )
 from cell_gen.shapes.parametric import generate_cell_boundary
 from cell_gen.types import WBCType
@@ -116,13 +114,17 @@ def _generate_segmented_nucleus(
         List of (N, 2) arrays, one per lobe boundary.
     """
     lobe_count = int(rng.integers(NEUTROPHIL_LOBE_COUNT_MIN, NEUTROPHIL_LOBE_COUNT_MAX + 1))
-    lobe_radius = ((NEUTROPHIL_LOBE_SIZE_UM_MIN + NEUTROPHIL_LOBE_SIZE_UM_MAX) / 2 / 0.25) * 0.5
+    # Scale lobes proportionally to cell size for correct N:C ratio (~0.25)
+    # Nucleus area ≈ 25% of cell area → with 3-4 lobes, each lobe area ≈ cell_area * 0.25 / n_lobe
+    # lobe_radius ≈ cell_radius * sqrt(0.25 / (n_lobe * π)) ≈ cell_radius * 0.28
+    lobe_radius = cell_radius_px * 0.28
 
     # Arrange lobes in an arc spanning ~200 degrees, centred on the right side
     arc_span: float = float(rng.uniform(np.radians(180), np.radians(220)))  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType]
     arc_start: float = float(-arc_span / 2 + rng.uniform(-np.radians(15), np.radians(15)))  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType]
 
-    offset = cell_radius_px * 0.3
+    # Offset: keep lobes close enough that they overlap the nucleus centre
+    offset = lobe_radius * 0.55
 
     lobes: list[npt.NDArray[np.float64]] = []
     lobe_centres: list[tuple[float, float]] = []
@@ -154,14 +156,14 @@ def _bridge_lobes(  # pyright: ignore[reportUnusedFunction]
 ) -> npt.NDArray[np.bool_]:
     """Connect lobes with thin filaments using morphological dilation.
 
-    Draws each lobe as a filled polygon, dilates the combined mask to
-    create overlap between adjacent lobes, then erodes back to produce
-    thin connecting filaments.
+    Draws each lobe as a filled polygon (translated to its centre),
+    dilates the combined mask to create overlap between adjacent lobes,
+    then erodes back to produce thin connecting filaments.
 
     Args:
         canvas_shape: (height, width) of the output mask.
-        lobes: List of lobe boundary arrays.
-        lobe_centres: (cx, cy) offset of each lobe relative to origin.
+        lobes: List of lobe boundary arrays in local coordinates.
+        lobe_centres: (cx, cy) canvas coordinate of each lobe centre.
         filament_width_px: Target filament width in pixels.
 
     Returns:
@@ -170,10 +172,10 @@ def _bridge_lobes(  # pyright: ignore[reportUnusedFunction]
     mask = np.zeros(canvas_shape, dtype=bool)
     from skimage import draw  # type: ignore[reportUnknownVariableType]
 
-    # Draw each lobe as a filled polygon
-    for lobe in lobes:
-        lx = lobe[:, 0]
-        ly = lobe[:, 1]
+    # Draw each lobe as a filled polygon, translated to its centre
+    for lobe, centre in zip(lobes, lobe_centres, strict=True):
+        lx = lobe[:, 0] + centre[0]
+        ly = lobe[:, 1] + centre[1]
         rr, cc = draw.polygon(ly, lx, shape=canvas_shape)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
         mask[rr, cc] = True
 

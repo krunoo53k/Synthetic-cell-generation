@@ -96,6 +96,7 @@ def generate_single_cell(
     nucleus_mask = np.zeros((h, w), dtype=np.bool_)
     offset_lobs: list[npt.NDArray[np.float64]] = []
     if isinstance(nucleus_shapes, list):
+        # First pass: draw lobes directly into mask (already translated)
         for lobe in nucleus_shapes:
             lx = lobe[:, 0] + center_x
             ly = lobe[:, 1] + center_y
@@ -110,11 +111,14 @@ def generate_single_cell(
             / 2
             / MICROSCOPE_RESOLUTION_UM_PER_PX
         )
-        # Extract lobe centres from the offset lobe boundaries
-        lobe_centres = [(float(lobe[0, 0]), float(lobe[0, 1])) for lobe in offset_lobs]
+        # Compute actual lobe centres (mean of boundary) in canvas coords
+        lobe_centres = [
+            (float(lobe[:, 0].mean()) + center_x, float(lobe[:, 1].mean()) + center_y)
+            for lobe in nucleus_shapes
+        ]
         nucleus_mask = _bridge_nucleus_lobes(  # pyright: ignore[reportUnknownArgumentType]
             canvas_shape=(h, w),
-            lobes=offset_lobs,
+            lobes=nucleus_shapes,  # pass untranslated lobes; _bridge_lobes handles translation
             lobe_centres=lobe_centres,
             filament_width_px=filament_width_px,
         )
@@ -141,9 +145,10 @@ def generate_single_cell(
     # --- Step 6: Render cytoplasm ---
     # Compute nucleus centre for radial gradient
     if isinstance(nucleus_shapes, list):
-        # Segmented nucleus (neutrophil) — compute centre from offset lobes
+        # Segmented nucleus (neutrophil) — compute centre from actual lobe centres
         lobe_centres_px = [
-            (float(lobe[0, 0]) + center_x, float(lobe[0, 1]) + center_y) for lobe in offset_lobs
+            (float(lobe[:, 0].mean()) + center_x, float(lobe[:, 1].mean()) + center_y)
+            for lobe in nucleus_shapes
         ]
         nucleus_centre_px = (
             sum(c[0] for c in lobe_centres_px) / len(lobe_centres_px),
