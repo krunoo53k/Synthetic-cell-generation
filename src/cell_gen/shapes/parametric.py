@@ -209,7 +209,7 @@ def render_rbc_small(
         Tuple of (small RGBA image, (ymin, ymax, xmin, xmax)) bounding box
         in full-image coordinates.
     """
-    from cell_gen.color.palette import BACKGROUND, RBC_BODY, RBC_CENTRAL_PALLOR, RBC_RIM
+    from cell_gen.color.palette import RBC_BODY, RBC_CENTRAL_PALLOR, RBC_RIM
 
     # Apply rotation
     if rotation_angle != 0.0:
@@ -236,8 +236,8 @@ def render_rbc_small(
     bw = x_max - x_min
     bh = y_max - y_min
 
-    # Render onto small canvas
-    small = np.full((bh, bw, 4), (*BACKGROUND, 255), dtype=np.uint8)
+    # Render onto small canvas with transparent background
+    small = np.zeros((bh, bw, 4), dtype=np.uint8)
 
     # Shift boundary to small canvas coords
     shifted = boundary.copy()
