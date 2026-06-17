@@ -13,6 +13,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+gui = [
+    "gradio>=5.0",
+]
 dev = [
     "pyright>=1.1",
     "ruff>=0.4",
