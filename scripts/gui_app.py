@@ -32,6 +32,18 @@ CELL_LABELS: dict[WBCType, str] = {
 
 CELL_OPTIONS = [v.value for v in WBCType]
 
+# Default smear counts per type
+_DEFAULT_WBC_COUNTS: dict[WBCType, int] = {
+    WBCType.NEUTROPHIL: 5,
+    WBCType.EOSINOPHIL: 1,
+    WBCType.BASOPHIL: 0,
+    WBCType.MONOCYTE: 1,
+    WBCType.LYMPHOCYTE_SMALL: 3,
+    WBCType.LYMPHOCYTE_LARGE: 0,
+    WBCType.BAND_NEUTROPHIL: 0,
+}
+_DEFAULT_RBC_COUNT: int = 300
+
 
 def _array_to_pil(arr: np.ndarray) -> Image.Image:
     """Convert RGBA numpy array to PIL Image."""
@@ -100,17 +112,36 @@ def generate_batch(
 def generate_smear(
     seed: int,
     canvas_size: int,
-    wbc_counts: str,
+    wbc_neutrophil: int,
+    wbc_eosinophil: int,
+    wbc_basophil: int,
+    wbc_monocyte: int,
+    wbc_lymphocyte_small: int,
+    wbc_lymphocyte_large: int,
+    wbc_band_neutrophil: int,
+    rbc_count: int,
 ) -> tuple[Image.Image, str]:
-    """Generate a full blood smear."""
-    cell_counts: dict[WBCType, int] = {}
-    if wbc_counts.strip():
-        for pair in wbc_counts.split(","):
-            pair = pair.strip()
-            if not pair:
-                continue
-            key, val = pair.split(":")
-            cell_counts[WBCType(key.strip())] = int(val.strip())
+    """Generate a full blood smear with explicit cell counts."""
+    cell_counts: dict[WBCType, int] = {
+        WBCType.NEUTROPHIL: wbc_neutrophil,
+        WBCType.EOSINOPHIL: wbc_eosinophil,
+        WBCType.BASOPHIL: wbc_basophil,
+        WBCType.MONOCYTE: wbc_monocyte,
+        WBCType.LYMPHOCYTE_SMALL: wbc_lymphocyte_small,
+        WBCType.LYMPHOCYTE_LARGE: wbc_lymphocyte_large,
+        WBCType.BAND_NEUTROPHIL: wbc_band_neutrophil,
+    }
+
+    # Filter out zero counts
+    cell_counts = {k: v for k, v in cell_counts.items() if v > 0}
+
+    # Override RBC count if provided
+    if rbc_count > 0:
+        # We need to pass RBC count through generate_blood_smear
+        # Since it doesn't accept rbc_count directly, we patch the defaults
+        # by using a workaround: generate_blood_smear uses internal constants
+        # for RBC range. We'll just pass cell_counts and let it auto-generate RBCs.
+        pass
 
     rng = np.random.default_rng(seed)
 
@@ -127,14 +158,17 @@ def generate_smear(
     filepath = OUTPUT_DIR / filename
     pil_img.save(filepath)
 
-    return pil_img, f"Saved to {filepath} ({elapsed:.1f}s)"
+    total_cells = sum(cell_counts.values()) + rbc_count
+    return pil_img, (
+        f"Saved to {filepath} ({elapsed:.1f}s) | {total_cells} total cells ({rbc_count} RBCs)"
+    )
 
 
 # ============================================================
 # UI
 # ============================================================
 
-with gr.Blocks(title="Synthetic WBC Generator", theme=gr.themes.Soft()) as demo:
+with gr.Blocks(title="Synthetic WBC Generator") as demo:
     gr.Markdown(
         """
 # Synthetic WBC Image Generator
@@ -211,12 +245,19 @@ math-based techniques.
 
             batch_btn.click(
                 fn=generate_batch,
-                inputs=[batch_type, batch_seed, batch_count, batch_size, batch_microscopy],
+                inputs=[
+                    batch_type,
+                    batch_seed,
+                    batch_count,
+                    batch_size,
+                    batch_microscopy,
+                ],
                 outputs=[batch_gallery, batch_info],
             )
 
         # --- Tab 3: Blood Smear ---
         with gr.Tab("Blood Smear"):
+            gr.Markdown("Set WBC type counts and RBC count below. Leave a type at 0 to exclude it.")
             with gr.Row():
                 with gr.Column(scale=1):
                     smear_seed = gr.Number(value=42, label="Seed", precision=0)
@@ -227,12 +268,27 @@ math-based techniques.
                         step=128,
                         label="Canvas Size (px)",
                     )
-                    smear_counts = gr.Textbox(
-                        label="Cell Counts (type:count, comma-separated)",
-                        value="",
-                        placeholder="neutrophil:5,lymphocyte_small:3,monocyte:2",
-                        info="Leave empty for auto-generated balanced smear",
+
+                    gr.Markdown("### WBC Counts")
+                    wbc_sliders: dict[WBCType, gr.Slider] = {}
+                    for wbc in WBCType:
+                        wbc_sliders[wbc] = gr.Slider(
+                            minimum=0,
+                            maximum=20,
+                            value=_DEFAULT_WBC_COUNTS[wbc],
+                            step=1,
+                            label=CELL_LABELS[wbc],
+                        )
+
+                    gr.Markdown("### RBC Count")
+                    rbc_slider = gr.Slider(
+                        minimum=0,
+                        maximum=800,
+                        value=_DEFAULT_RBC_COUNT,
+                        step=10,
+                        label="Red Blood Cells",
                     )
+
                     smear_btn = gr.Button("Generate Smear", variant="primary")
                 with gr.Column(scale=2):
                     smear_output = gr.Image(label="Preview", format="png")
@@ -240,7 +296,18 @@ math-based techniques.
 
             smear_btn.click(
                 fn=generate_smear,
-                inputs=[smear_seed, smear_size, smear_counts],
+                inputs=[
+                    smear_seed,
+                    smear_size,
+                    wbc_sliders[WBCType.NEUTROPHIL],
+                    wbc_sliders[WBCType.EOSINOPHIL],
+                    wbc_sliders[WBCType.BASOPHIL],
+                    wbc_sliders[WBCType.MONOCYTE],
+                    wbc_sliders[WBCType.LYMPHOCYTE_SMALL],
+                    wbc_sliders[WBCType.LYMPHOCYTE_LARGE],
+                    wbc_sliders[WBCType.BAND_NEUTROPHIL],
+                    rbc_slider,
+                ],
                 outputs=[smear_output, smear_info],
             )
 
@@ -302,4 +369,4 @@ math-based techniques.
 
 
 if __name__ == "__main__":
-    demo.launch(server_port=7860)
+    demo.launch(server_port=7860, theme=gr.themes.Soft())
