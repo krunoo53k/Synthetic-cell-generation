@@ -84,7 +84,10 @@ This launches a local Gradio server at `http://localhost:7860` with four tabs:
 
 All generated images save to `outputs/` with a timestamp.
 
-![Blood smear example](assets/smear-example.png)
+<p align="center">
+  <img src="assets/smear-example.png" alt="Synthetic blood smear with WBCs and RBCs" width="600">
+</p>
+<p align="center"><em>Example blood smear — neutrophils, lymphocytes, and monocytes among red blood cells.</em></p>
 
 ### Use as a library
 
