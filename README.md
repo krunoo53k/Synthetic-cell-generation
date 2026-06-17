@@ -66,6 +66,26 @@ This produces:
 
 All outputs are saved as RGBA PNG files in the `outputs/` directory.
 
+### Interactive Web UI (Gradio)
+
+A browser-based GUI is provided for exploring the generator without writing code:
+
+```bash
+uv sync --extra gui
+uv run scripts/gui_app.py
+```
+
+This launches a local Gradio server at `http://localhost:7860` with four tabs:
+
+- **Single Cell** — Pick a cell type, set seed/size, toggle microscopy effects. Generates one image.
+- **Batch** — Generate N cells (1–20) of a single type displayed in a gallery.
+- **Blood Smear** — Full smear with RBC background + WBC overlay. Per-type count sliders for each WBC type (0–50) and RBC count (0–2000). Leave all at zero for auto-generated balanced smear.
+- **Quick Compare** — Checkbox group to select multiple cell types, generates one sample of each side by side.
+
+All generated images save to `outputs/` with a timestamp.
+
+![Blood smear example](assets/smear-example.png)
+
 ### Use as a library
 
 ```python

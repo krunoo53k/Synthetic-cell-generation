@@ -274,7 +274,7 @@ math-based techniques.
                     for wbc in WBCType:
                         wbc_sliders[wbc] = gr.Slider(
                             minimum=0,
-                            maximum=20,
+                            maximum=50,
                             value=_DEFAULT_WBC_COUNTS[wbc],
                             step=1,
                             label=CELL_LABELS[wbc],
@@ -283,7 +283,7 @@ math-based techniques.
                     gr.Markdown("### RBC Count")
                     rbc_slider = gr.Slider(
                         minimum=0,
-                        maximum=800,
+                        maximum=2000,
                         value=_DEFAULT_RBC_COUNT,
                         step=10,
                         label="Red Blood Cells",
