@@ -41,7 +41,7 @@ def generate_nucleus_shape(
     """
     if wbc_type == WBCType.NEUTROPHIL:
         return _generate_segmented_nucleus(wbc_type, cell_radius_px, rng)
-    elif wbc_type == WBCType.EOSINOPHIL:
+    elif wbc_type in (WBCType.EOSINOPHIL, WBCType.BASOPHIL):
         return _generate_bilobed_nucleus(wbc_type, cell_radius_px, rng)
     elif wbc_type == WBCType.BAND_NEUTROPHIL:
         return _generate_band_neutrophil(cell_radius_px, rng)
@@ -216,8 +216,12 @@ def _generate_bilobed_nucleus(
     wbc_type: WBCType,
     cell_radius_px: float,
     rng: np.random.Generator,
-) -> npt.NDArray[np.float64]:
+) -> list[npt.NDArray[np.float64]]:
     """Generate a bilobed nucleus for eosinophils/basophils.
+
+    Returns a list of two lobe boundaries, each offset from the origin
+    along the x-axis. The lobes are connected by filaments in the
+    composition stage via _bridge_lobes.
 
     Args:
         wbc_type: Must be WBCType.EOSINOPHIL or WBCType.BASOPHIL.
@@ -225,12 +229,12 @@ def _generate_bilobed_nucleus(
         rng: Random number generator.
 
     Returns:
-        (N, 2) array of combined bilobed boundary.
+        List of two (N, 2) arrays, one per lobe boundary.
     """
     lobe_count = BASOPHIL_LOBE_COUNT
     lobe_radius = ((BASOPHIL_LOBE_SIZE_UM_MIN + BASOPHIL_LOBE_SIZE_UM_MAX) / 2 / 0.25) * 0.5
 
-    points: list[npt.NDArray[np.float64]] = []
+    lobes: list[npt.NDArray[np.float64]] = []
     for i in range(lobe_count):
         angle = i * np.pi - np.pi / 2
         offset = cell_radius_px * 0.25
@@ -240,10 +244,9 @@ def _generate_bilobed_nucleus(
         lobe = generate_cell_boundary(wbc_type, lobe_radius, rng)
         lobe[:, 0] = lobe[:, 0] + cx
         lobe[:, 1] = lobe[:, 1] + cy
-        points.append(lobe)
+        lobes.append(lobe)
 
-    combined = np.vstack(points)
-    return combined
+    return lobes
 
 
 def _apply_monocyte_indentation(
