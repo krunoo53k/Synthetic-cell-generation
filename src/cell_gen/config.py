@@ -40,6 +40,9 @@ PERTURBATION_COEFFICIENTS: Final[dict[WBCType, list[tuple[float, int, str]]]] = 
     WBCType.BAND_NEUTROPHIL: NEUTROPHIL_PERTURBATION,
 }
 
+# Cell size coefficient of variation — per SPEC §1
+CELL_SIZE_CV: Final[float] = 0.08
+
 # Noise amplitude per cell type
 NOISE_AMP: Final[dict[WBCType, float]] = {
     WBCType.NEUTROPHIL: 0.03,
@@ -51,15 +54,15 @@ NOISE_AMP: Final[dict[WBCType, float]] = {
     WBCType.BAND_NEUTROPHIL: 0.03,
 }
 
-# Cell radius in microns per type — per SPEC §3
+# Cell radius in microns per type — per SPEC §1 (diameter / 2)
 CELL_RADIUS_UM: Final[dict[WBCType, float]] = {
-    WBCType.NEUTROPHIL: 7.0,
-    WBCType.EOSINOPHIL: 7.5,
-    WBCType.BASOPHIL: 6.5,
-    WBCType.LYMPHOCYTE_SMALL: 5.0,
-    WBCType.LYMPHOCYTE_LARGE: 8.0,
-    WBCType.MONOCYTE: 10.0,
-    WBCType.BAND_NEUTROPHIL: 7.0,
+    WBCType.NEUTROPHIL: 6.25,
+    WBCType.EOSINOPHIL: 7.0,
+    WBCType.BASOPHIL: 6.0,
+    WBCType.LYMPHOCYTE_SMALL: 4.0,
+    WBCType.LYMPHOCYTE_LARGE: 6.0,
+    WBCType.MONOCYTE: 8.0,
+    WBCType.BAND_NEUTROPHIL: 6.25,
 }
 
 # Perlin noise parameters

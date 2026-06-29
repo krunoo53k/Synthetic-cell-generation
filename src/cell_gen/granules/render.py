@@ -4,6 +4,7 @@ from typing import Final
 
 import numpy as np
 import numpy.typing as npt
+from scipy.ndimage import gaussian_filter  # type: ignore[import-untyped]
 
 from cell_gen.granules.placement import GranulePosition, GranuleType
 from cell_gen.types import WBCType
@@ -193,23 +194,32 @@ def _render_shadow(
     pos: GranulePosition,
     radius: int,
 ) -> None:
-    """Render a dark shadow ring around a granule with alpha blending."""
+    """Render a dark offset shadow 0.5 px to the lower-right of a granule.
+
+    Per SPEC §5.3: slightly darker area offset 0.5 px to lower-right.
+
+    Args:
+        image: RGBA image array to render onto.
+        pos: Granule position.
+        radius: Granule radius in pixels.
+    """
     h, w = image.shape[:2]
     cx, cy = int(pos.x), int(pos.y)
-    inner_r = int(radius * 0.7)
-    outer_r = int(radius * 1.1)
+    shadow_offset_x = 1  # 0.5 px rounded to 1 px for integer coordinates
+    shadow_offset_y = 1
 
-    for dy in range(-outer_r, outer_r + 1):
-        y = cy + dy
+    # Shadow region: slightly larger than granule, offset lower-right
+    shadow_radius = int(radius * 1.1)
+    for dy in range(-shadow_radius, shadow_radius + 1):
+        y = cy + shadow_offset_y + dy
         if y < 0 or y >= h:
             continue
-        for dx in range(-outer_r, outer_r + 1):
-            x = cx + dx
+        for dx in range(-shadow_radius, shadow_radius + 1):
+            x = cx + shadow_offset_x + dx
             if x < 0 or x >= w:
                 continue
             dist = (dx**2 + dy**2) ** 0.5
-            if inner_r <= dist <= outer_r:
-                # Darken by 30% with alpha=0.2
+            if dist <= radius * 0.9:
                 shadow_a = 0.2
                 current = image[y, x, :3].astype(np.float64)
                 dark = current * 0.7
@@ -257,31 +267,37 @@ def _render_glow(
     pos: GranulePosition,
     radius: int,
 ) -> None:
-    """Render a soft glow around an eosinophil granule."""
+    """Render a soft Gaussian blur glow around an eosinophil granule.
+
+    Per SPEC §5.3: slight outward Gaussian blur, radius 1 px, opacity 0.3.
+
+    Args:
+        image: RGBA image array to render onto.
+        pos: Granule position.
+        radius: Granule radius in pixels.
+    """
     h, w = image.shape[:2]
     cx, cy = int(pos.x), int(pos.y)
-    inner_r = int(radius * 1.0)
-    outer_r = int(radius * 1.6)
+    glow_radius = max(2, int(radius * 1.6))
 
-    for dy in range(-outer_r, outer_r + 1):
-        y = cy + dy
-        if y < 0 or y >= h:
-            continue
-        for dx in range(-outer_r, outer_r + 1):
-            x = cx + dx
-            if x < 0 or x >= w:
-                continue
-            dist = (dx**2 + dy**2) ** 0.5
-            if inner_r < dist <= outer_r:
-                # Fade intensity from inner to outer
-                intensity = 1.0 - (dist - inner_r) / (outer_r - inner_r)
-                intensity = max(0, min(1, intensity))
-                # Blend eosinophil red-orange colour with alpha
-                glow_a = intensity * 0.3
-                eosin_rgb = np.array([224, 64, 32], dtype=np.float64)
-                current = image[y, x, :3].astype(np.float64)
-                image[y, x, :3] = np.clip(
-                    np.round(current * (1 - glow_a) + eosin_rgb * glow_a),
-                    0,
-                    255,
-                ).astype(np.uint8)
+    # Create a circle mask for the glow region
+    glow_mask = np.zeros((h, w), dtype=np.float64)
+    yy, xx = np.ogrid[:h, :w]
+    dist = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2)
+    glow_mask[dist <= glow_radius] = 1.0
+
+    # Apply Gaussian blur with sigma=1 for the glow effect
+    glow_blur = gaussian_filter(glow_mask, sigma=1.0)
+
+    # Normalize to [0, 1] and apply eosinophil colour at 0.3 opacity
+    max_val = glow_blur.max() if glow_blur.max() > 0 else 1.0
+    glow_blur /= max_val
+
+    eosin_rgb = np.array([224, 64, 32], dtype=np.float64)
+    glow_a = glow_blur * 0.3
+
+    for c in range(3):
+        current = image[:, :, c].astype(np.float64)
+        blended = current * (1.0 - glow_a) + eosin_rgb[c] * glow_a
+        clipped: npt.NDArray[np.uint8] = np.clip(np.round(blended), 0, 255).astype(np.uint8)  # pyright: ignore[reportUnknownMemberType]
+        image[:, :, c] = clipped

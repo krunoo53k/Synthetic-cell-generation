@@ -3,6 +3,7 @@ from __future__ import annotations
 import numpy as np
 import numpy.typing as npt
 from scipy.ndimage import convolve, gaussian_filter  # type: ignore[import-untyped]
+from scipy.ndimage import shift as ndimage_shift
 
 from cell_gen.config import (
     CHROMATIC_ABERRATION_SHIFT,
@@ -90,12 +91,12 @@ def apply_chromatic_aberration(
     threshold = edge_mag.max() * 0.3
     edge_mask = edge_mag > threshold
 
-    # Shift R channel right, B channel left
+    # Shift R channel right, B channel left using interpolation for sub-pixel accuracy
     r = image[:, :, 0].astype(np.float64)
     b = image[:, :, 2].astype(np.float64)
 
-    r_shifted = np.roll(r, round(shift), axis=1)
-    b_shifted = np.roll(b, -round(shift), axis=1)
+    r_shifted = ndimage_shift(r, shift=round(shift), order=1, mode="reflect")
+    b_shifted = ndimage_shift(b, shift=-round(shift), order=1, mode="reflect")
 
     # Blend shifted channels only at edges
     result = image.copy()

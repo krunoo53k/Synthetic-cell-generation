@@ -11,6 +11,7 @@ from cell_gen.color.stain import (
     apply_uneven_staining,
 )
 from cell_gen.config import (
+    CELL_SIZE_CV,
     MICROSCOPE_RESOLUTION_UM_PER_PX,
     NEUTROPHIL_FILAMENT_WIDTH_UM_MAX,
     NEUTROPHIL_FILAMENT_WIDTH_UM_MIN,
@@ -71,6 +72,9 @@ def generate_single_cell(
     canvas_min = min(w, h)
     target_cell_diameter_px = canvas_min * 0.40
     cell_radius_px = target_cell_diameter_px / 2.0
+
+    # Apply 8% coefficient of variation for individual cell size jitter — per SPEC §1
+    cell_radius_px *= 1.0 + rng.normal(0, CELL_SIZE_CV)
 
     # --- Step 1: Generate cell boundary ---
     cell_boundary = generate_cell_boundary(
