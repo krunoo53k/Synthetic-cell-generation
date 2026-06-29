@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
+from scipy.ndimage import binary_erosion  # type: ignore[import-not-found]
 
 from cell_gen.types import BoolArray, UInt8Array
 
@@ -28,46 +29,14 @@ def render_nuclear_membrane(
     membrane = np.zeros((h, w, 4), dtype=np.uint8)
 
     # Compute morphological erosion to find the boundary
-    eroded = _erosion(nucleus_mask, 2)
-    boundary = nucleus_mask & ~eroded
+    struct = np.zeros((5, 5), dtype=bool)
+    yy, xx = np.ogrid[:5, :5]
+    struct[(yy - 2) ** 2 + (xx - 2) ** 2 <= 4] = True
+    eroded = binary_erosion(nucleus_mask, structure=struct)
+    boundary = nucleus_mask & ~eroded  # pyright: ignore[reportOperatorIssue]
 
-    # Render membrane at boundary
-    for y in range(h):
-        for x in range(w):
-            if boundary[y, x]:
-                membrane[y, x, :3] = color
-                membrane[y, x, 3] = 255
+    # Render membrane at boundary — vectorized
+    membrane[boundary, :3] = color  # type: ignore[index]
+    membrane[boundary, 3] = 255
 
     return membrane
-
-
-def _erosion(mask: BoolArray, radius: int) -> BoolArray:
-    """Simple morphological erosion using a circular structuring element.
-
-    Args:
-        mask: Boolean mask array.
-        radius: Radius of the structuring element.
-
-    Returns:
-        Eroded mask.
-    """
-    h, w = mask.shape
-    result = mask.copy()
-
-    for y in range(radius, h - radius):
-        for x in range(radius, w - radius):
-            neighborhood = mask[y - radius : y + radius + 1, x - radius : x + radius + 1]
-            dy = np.arange(-radius, radius + 1)[:, np.newaxis]
-            dx = np.arange(-radius, radius + 1)
-            dist = (dy**2 + dx**2) ** 0.5
-            circle = dist <= radius
-            if not np.all(neighborhood[circle]):
-                result[y, x] = False
-
-    # Zero-pad edges
-    result[:radius, :] = False
-    result[h - radius :, :] = False
-    result[:, :radius] = False
-    result[:, w - radius :] = False
-
-    return result
