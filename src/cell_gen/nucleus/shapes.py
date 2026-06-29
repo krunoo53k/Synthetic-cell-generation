@@ -335,7 +335,9 @@ def _generate_band_neutrophil(  # pyright: ignore[reportUnusedFunction]
     """Generate a band neutrophil nucleus using a Bézier curve.
 
     Produces a continuous curved band in horseshoe or C-shape with
-    uniform thickness 2-4 um, as described in SPEC §3.1.
+    uniform thickness scaled to cell size, as described in SPEC §3.1.
+    The C-shape is oriented horizontally (wider than tall) to match
+    the biological morphology of band neutrophils.
 
     Args:
         cell_radius_px: Cell radius in pixels.
@@ -346,18 +348,22 @@ def _generate_band_neutrophil(  # pyright: ignore[reportUnusedFunction]
     """
     from scipy.interpolate import make_interp_spline  # type: ignore[import-not-found]
 
-    # Band thickness: 2-4 um = 8-16 px
-    thickness_px: float = float(rng.uniform(8, 16))  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType]
+    # Band thickness scaled to cell size for correct N:C ratio (~0.25)
+    thickness_px: float = float(rng.uniform(cell_radius_px * 0.25, cell_radius_px * 0.40))  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType]
     # Arc span: 180-270 degrees
     arc_span: float = float(rng.uniform(np.radians(180), np.radians(270)))  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType]
-    arc_start: float = float(rng.uniform(-np.pi, 0))  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType]
+    # Arc oriented horizontally: from right side curving around left (opening left)
+    arc_start: float = float(rng.uniform(0, np.radians(90)))  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType]
+
+    # Arc radius scaled to cell size
+    arc_radius: float = cell_radius_px * 0.50
 
     # Generate control points for a C-shaped curve
     n_points = 30
     t = np.linspace(0, 1, n_points)
     # Parametric C-curve: x and y as functions of t
-    x_ctrl: npt.NDArray[np.float64] = cell_radius_px * 0.35 * np.cos(arc_start + t * arc_span)  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType,reportOperatorIssue]
-    y_ctrl: npt.NDArray[np.float64] = cell_radius_px * 0.35 * np.sin(arc_start + t * arc_span)  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType,reportOperatorIssue]
+    x_ctrl: npt.NDArray[np.float64] = arc_radius * np.cos(arc_start + t * arc_span)  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType,reportOperatorIssue]
+    y_ctrl: npt.NDArray[np.float64] = arc_radius * np.sin(arc_start + t * arc_span)  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType,reportOperatorIssue]
 
     # Add some curvature variation
     x_ctrl = x_ctrl + thickness_px * 0.5 * np.sin(t * np.pi)  # pyright: ignore[reportOperatorIssue]

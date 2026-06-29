@@ -80,12 +80,9 @@ def apply_stain_precipitate(
             for x in range(x_min, x_max):
                 dist = ((x - cx) ** 2 + (y - cy) ** 2) ** 0.5
                 if dist <= r_px:
-                    fade = 1.0 - (dist / r_px) * 0.5
+                    # Blend background with precipitate color based on opacity
                     for c in range(3):
-                        val = (
-                            result[y, x, c] * (1.0 - opacity * fade)
-                            + precipitate_color[c] * opacity * fade
-                        )
+                        val = result[y, x, c] * (1.0 - opacity) + precipitate_color[c] * opacity
                         result[y, x, c] = max(0, min(255, int(val)))
     return result
 

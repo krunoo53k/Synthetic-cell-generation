@@ -89,7 +89,7 @@ _GRANULE_RADIUS_UM: dict[GranuleType, float] = {
 _GRANULE_COUNTS: dict[WBCType, tuple[int, int]] = {
     WBCType.NEUTROPHIL: (80, 10),  # 50-100 secondary, 5-15 primary
     WBCType.EOSINOPHIL: (75, 0),  # 50-100 eosinophil
-    WBCType.BASOPHIL: (0, 0),  # basophil uses OVER_NUCLEUS strategy
+    WBCType.BASOPHIL: (300, 0),  # 200-500 basophil granules, OVER_NUCLEUS strategy
     WBCType.MONOCYTE: (0, 0),
     WBCType.LYMPHOCYTE_SMALL: (0, 0),
     WBCType.LYMPHOCYTE_LARGE: (0, 0),  # LGL uses azurophilic
@@ -144,13 +144,15 @@ def place_granules(
     positions: list[GranulePosition] = []
 
     # Determine placement masks for secondary and primary granules
+    # OVER_NUCLEUS strategy places granules across the entire cell (including nucleus)
+    full_cell_mask = cytoplasm_mask | nucleus_mask
     if sec_strategy == PlacementStrategy.OVER_NUCLEUS:
-        sec_placement_mask = cytoplasm_mask.copy()
+        sec_placement_mask = full_cell_mask.copy()
     else:
         sec_placement_mask = cytoplasm_mask & ~nucleus_mask
 
     if pri_strategy == PlacementStrategy.OVER_NUCLEUS:
-        pri_placement_mask = cytoplasm_mask.copy()
+        pri_placement_mask = full_cell_mask.copy()
     else:
         pri_placement_mask = cytoplasm_mask & ~nucleus_mask
 

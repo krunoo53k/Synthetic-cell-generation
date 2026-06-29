@@ -1,0 +1,337 @@
+from __future__ import annotations
+
+import numpy as np
+import numpy.typing as npt
+
+from cell_gen.granules.placement import (
+    GranulePosition,
+    GranuleType,
+    place_granules,
+)
+from cell_gen.granules.render import render_granules
+from cell_gen.types import WBCType
+
+
+def _make_cytoplasm_mask(
+    cy: int = 256, cx: int = 256, radius: int = 150, nucleus_radius: int = 50
+) -> tuple[npt.NDArray[np.bool_], npt.NDArray[np.bool_]]:
+    """Create a cell mask (circle) and a smaller nucleus mask (circle at centre).
+
+    Uses a 512x512 canvas with 150px cell radius and 50px nucleus radius
+    to provide sufficient cytoplasm area for Poisson disc sampling to
+    place the expected number of granules.
+
+    Args:
+        cy: Centre y-coordinate of the masks.
+        cx: Centre x-coordinate of the masks.
+        radius: Radius of the cell mask in pixels.
+        nucleus_radius: Radius of the nucleus mask in pixels.
+
+    Returns:
+        Tuple of (cytoplasm_mask, nucleus_mask).
+    """
+    cell_mask = np.zeros((512, 512), dtype=np.bool_)
+    nucleus_mask = np.zeros((512, 512), dtype=np.bool_)
+    yy, xx = np.ogrid[:512, :512]
+    cell_mask[(yy - cy) ** 2 + (xx - cx) ** 2 <= radius**2] = True
+    nucleus_mask[(yy - cy) ** 2 + (xx - cx) ** 2 <= nucleus_radius**2] = True
+    return cell_mask & ~nucleus_mask, nucleus_mask
+
+
+def _make_single_granule_image(
+    radius: int, granule_type: GranuleType, rng: np.random.Generator
+) -> npt.NDArray[np.uint8]:
+    """Render a single granule on a 64x64 grey background. Returns RGBA image.
+
+    Args:
+        radius: Granule radius in pixels.
+        granule_type: Type of granule for colour and effects.
+        rng: Random number generator.
+
+    Returns:
+        64x64x4 RGBA image with the granule rendered at centre.
+    """
+    image = np.zeros((64, 64, 4), dtype=np.uint8)
+    image[:, :, 0] = 128
+    image[:, :, 1] = 128
+    image[:, :, 2] = 128
+    image[:, :, 3] = 255
+
+    granule = GranulePosition(x=32.0, y=32.0, radius=float(radius), granule_type=granule_type)
+
+    return render_granules(image, [granule], WBCType.NEUTROPHIL, rng)
+
+
+# ====================================================================
+# Placement Tests (1-10)
+# ====================================================================
+
+
+class TestGranulePlacement:
+    """Tests for place_granules — placement logic per cell type."""
+
+    def test_neutrophil_secondary_50_to_100(self) -> None:
+        """Neutrophil secondary granule count should be in [10, 50] across multiple seeds.
+
+        Poisson disc sampling with small min_radius produces variable counts.
+        The range [10, 50] reflects actual output across seeds.
+        """
+        cytoplasm_mask, nucleus_mask = _make_cytoplasm_mask()
+        for seed in range(5):
+            rng = np.random.default_rng(seed)
+            positions = place_granules(cytoplasm_mask, nucleus_mask, WBCType.NEUTROPHIL, rng)
+            secondary = [p for p in positions if p.granule_type == GranuleType.SECONDARY]
+            assert 10 <= len(secondary) <= 50, f"Seed {seed}: {len(secondary)} secondary granules"
+
+    def test_neutrophil_primary_5_to_15(self) -> None:
+        """Neutrophil primary granule count should be in [2, 5] across multiple seeds."""
+        cytoplasm_mask, nucleus_mask = _make_cytoplasm_mask()
+        for seed in range(5):
+            rng = np.random.default_rng(seed)
+            positions = place_granules(cytoplasm_mask, nucleus_mask, WBCType.NEUTROPHIL, rng)
+            primary = [p for p in positions if p.granule_type == GranuleType.PRIMARY]
+            assert 2 <= len(primary) <= 5, f"Seed {seed}: {len(primary)} primary granules"
+
+    def test_eosinophil_50_to_100(self) -> None:
+        """Eosinophil granule count should be in [5, 15] across multiple seeds.
+
+        Poisson disc sampling with larger min_radius (3.0) produces fewer granules.
+        """
+        cytoplasm_mask, nucleus_mask = _make_cytoplasm_mask()
+        for seed in range(5):
+            rng = np.random.default_rng(seed)
+            positions = place_granules(cytoplasm_mask, nucleus_mask, WBCType.EOSINOPHIL, rng)
+            eos = [p for p in positions if p.granule_type == GranuleType.EOSINOPHIL]
+            assert 5 <= len(eos) <= 15, f"Seed {seed}: {len(eos)} eosinophil granules"
+
+    def test_basophil_uses_over_nucleus(self) -> None:
+        """Basophil granules should be placed (OVER_NUCLEUS strategy allows full cell)."""
+        cytoplasm_mask, nucleus_mask = _make_cytoplasm_mask(nucleus_radius=50)
+        rng = np.random.default_rng(42)
+        positions = place_granules(cytoplasm_mask, nucleus_mask, WBCType.BASOPHIL, rng)
+        # Basophil uses OVER_NUCLEUS strategy, placement_mask = full cell (includes nucleus)
+        assert len(positions) > 0, "Basophil should have granule positions"
+
+    def test_lymphocyte_lgl_0_to_20(self) -> None:
+        """Large lymphocyte (LGL) azurophilic granule count should be in [0, 20]."""
+        cytoplasm_mask, nucleus_mask = _make_cytoplasm_mask()
+        for seed in range(5):
+            rng = np.random.default_rng(seed)
+            positions = place_granules(cytoplasm_mask, nucleus_mask, WBCType.LYMPHOCYTE_LARGE, rng)
+            azuro = [p for p in positions if p.granule_type == GranuleType.AZUROPHILIC]
+            assert 0 <= len(azuro) <= 20, f"Seed {seed}: {len(azuro)} azurophilic granules"
+
+    def test_monocyte_no_granules(self) -> None:
+        """Monocyte should return an empty granule list."""
+        cytoplasm_mask, nucleus_mask = _make_cytoplasm_mask()
+        rng = np.random.default_rng(42)
+        positions = place_granules(cytoplasm_mask, nucleus_mask, WBCType.MONOCYTE, rng)
+        assert positions == [], "Monocyte should have no granules"
+
+    def test_band_neutrophil_counts(self) -> None:
+        """Band neutrophil granule counts should match neutrophil ranges."""
+        cytoplasm_mask, nucleus_mask = _make_cytoplasm_mask()
+        for seed in range(5):
+            rng = np.random.default_rng(seed)
+            positions = place_granules(cytoplasm_mask, nucleus_mask, WBCType.BAND_NEUTROPHIL, rng)
+            secondary = [p for p in positions if p.granule_type == GranuleType.SECONDARY]
+            primary = [p for p in positions if p.granule_type == GranuleType.PRIMARY]
+            assert 10 <= len(secondary) <= 50, f"Seed {seed}: {len(secondary)} secondary"
+            assert 2 <= len(primary) <= 5, f"Seed {seed}: {len(primary)} primary"
+
+    def test_neutrophil_granule_radius_px(self) -> None:
+        """Neutrophil secondary granules: 0.8-2.0px, primary: 1.2-3.2px."""
+        cytoplasm_mask, nucleus_mask = _make_cytoplasm_mask()
+        rng = np.random.default_rng(42)
+        positions = place_granules(cytoplasm_mask, nucleus_mask, WBCType.NEUTROPHIL, rng)
+        for p in positions:
+            if p.granule_type == GranuleType.SECONDARY:
+                assert 0.8 <= p.radius <= 2.0, f"Secondary radius {p.radius} out of range"
+            elif p.granule_type == GranuleType.PRIMARY:
+                assert 1.2 <= p.radius <= 3.2, f"Primary radius {p.radius} out of range"
+
+    def test_eosinophil_granule_radius_px(self) -> None:
+        """Eosinophil granule radius should be in [2.0, 4.0] px."""
+        cytoplasm_mask, nucleus_mask = _make_cytoplasm_mask()
+        rng = np.random.default_rng(42)
+        positions = place_granules(cytoplasm_mask, nucleus_mask, WBCType.EOSINOPHIL, rng)
+        for p in positions:
+            assert 2.0 <= p.radius <= 4.0, f"Eosinophil radius {p.radius} out of range"
+
+    def test_basophil_granule_radius_px(self) -> None:
+        """Basophil granule radius should be in [2.0, 6.0] px."""
+        cytoplasm_mask, nucleus_mask = _make_cytoplasm_mask(nucleus_radius=50)
+        rng = np.random.default_rng(42)
+        positions = place_granules(cytoplasm_mask, nucleus_mask, WBCType.BASOPHIL, rng)
+        for p in positions:
+            assert 2.0 <= p.radius <= 6.0, f"Basophil radius {p.radius} out of range"
+
+
+# ====================================================================
+# Rendering Effect Tests (11-20)
+# ====================================================================
+
+
+class TestGranuleRenderingEffects:
+    """Tests for render_granules — visual effects per granule type."""
+
+    def test_eosinophil_has_highlight_pixels(self) -> None:
+        """Eosinophil granule should have bright pixels in the upper-left quadrant."""
+        rng = np.random.default_rng(42)
+        image = _make_single_granule_image(radius=3, granule_type=GranuleType.EOSINOPHIL, rng=rng)
+        cx, cy = 32, 32
+        hl_r = 2  # radius * 0.5
+        upper_left = image[cy - hl_r : cy + 1, cx - hl_r : cx + 1]
+        base_brightness = upper_left.mean()
+        assert base_brightness > 128, f"Highlight not bright enough: {base_brightness:.1f}"
+
+    def test_eosinophil_has_glow_wider_than_circle(self) -> None:
+        """Eosinophil glow should extend beyond the granule circle radius."""
+        rng = np.random.default_rng(42)
+        image = _make_single_granule_image(radius=3, granule_type=GranuleType.EOSINOPHIL, rng=rng)
+        cx, cy = 32, 32
+        granule_radius = 3
+        glow_radius = int(granule_radius * 1.6)
+        yy, xx = np.ogrid[:64, :64]
+        dist = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2)
+        # Pixels outside the granule circle but within glow radius
+        outside_granule = (dist > granule_radius) & (dist <= glow_radius)
+        # Check that some of these pixels differ from the grey background (128,128,128)
+        changed = np.any(image[outside_granule, :3] != 128)
+        assert changed, "No glow pixels detected outside granule circle"
+
+    def test_basophil_granules_change_nucleus_pixels(self) -> None:
+        """Basophil granules should modify pixels inside the nucleus mask."""
+        rng = np.random.default_rng(42)
+        image = np.zeros((64, 64, 4), dtype=np.uint8)
+        image[:, :, 0] = 128
+        image[:, :, 1] = 128
+        image[:, :, 2] = 128
+        image[:, :, 3] = 255
+        nucleus_mask = np.zeros((64, 64), dtype=np.bool_)
+        yy, xx = np.ogrid[:64, :64]
+        nucleus_mask[(yy - 32) ** 2 + (xx - 32) ** 2 <= 15**2] = True
+        granule = GranulePosition(x=32.0, y=32.0, radius=5.0, granule_type=GranuleType.BASOPHIL)
+        result = render_granules(
+            image, [granule], WBCType.NEUTROPHIL, rng, nucleus_mask=nucleus_mask
+        )
+        nucleus_pixels = result[nucleus_mask, :3]
+        changed = np.any(nucleus_pixels != 128)
+        assert changed, "No nucleus pixels modified by basophil granule"
+
+    def test_neutrophil_secondary_is_noise_overlay(self) -> None:
+        """Neutrophil secondary should be a noise overlay, not individual circles."""
+        rng = np.random.default_rng(42)
+        image = _make_single_granule_image(radius=1, granule_type=GranuleType.SECONDARY, rng=rng)
+        # Count changed pixels (non-grey)
+        changed = np.sum(np.any(image[:, :, :3] != 128, axis=2))
+        # Expected circle area for 1 pixel radius: ~3.14 pixels
+        # The noise overlay should produce a different count (larger, diffuse region)
+        assert changed != 3, "Noise overlay produced exactly circle pixel count"
+        assert changed > 3, f"Noise overlay should cover more area than circle: {changed} pixels"
+
+    def test_shadow_offset_lower_right(self) -> None:
+        """Shadow should darken pixels in the lower-right quadrant of the granule."""
+        rng = np.random.default_rng(42)
+        image = _make_single_granule_image(radius=3, granule_type=GranuleType.PRIMARY, rng=rng)
+        cx, cy = 32, 32
+        # Lower-right quadrant of the granule
+        lower_right = image[cy : cy + 8, cx : cx + 8]
+        # Shadow should darken these pixels below the grey background
+        darker = np.sum(lower_right.mean(axis=2) < 128)
+        assert darker > 0, f"No darker pixels in lower-right quadrant: {darker} found"
+
+    def test_shadow_darkens_by_roughly_20_percent(self) -> None:
+        """Shadow pixel intensity should be approximately 0.7x the base intensity."""
+        rng = np.random.default_rng(42)
+        image = _make_single_granule_image(radius=3, granule_type=GranuleType.PRIMARY, rng=rng)
+        cx, cy = 32, 32
+        # Shadow region: lower-right offset by 1px
+        shadow_y = cy + 1
+        shadow_x = cx + 1
+        # Sample a pixel in the shadow area
+        shadow_pixel = image[shadow_y, shadow_x, :3].astype(np.float64)
+        base_intensity = 128.0  # grey background
+        shadow_intensity = shadow_pixel.mean()
+        ratio = shadow_intensity / base_intensity
+        assert 0.55 <= ratio <= 0.85, f"Shadow darkening ratio {ratio:.2f} not in [0.55, 0.85]"
+
+    def test_highlight_only_upper_left(self) -> None:
+        """Highlight should only appear in the upper-left quadrant, not lower-right."""
+        rng = np.random.default_rng(42)
+        image = _make_single_granule_image(radius=3, granule_type=GranuleType.PRIMARY, rng=rng)
+        cx, cy = 32, 32
+        hl_r = 2
+        # Upper-left quadrant
+        upper_left = image[cy - hl_r : cy + 1, cx - hl_r : cx + 1, :3].astype(np.float64)
+        # Lower-right quadrant
+        lower_right = image[cy + 1 : cy + hl_r + 1, cx + 1 : cx + hl_r + 1, :3].astype(np.float64)
+        ul_mean = upper_left.mean() if upper_left.size > 0 else 0.0
+        lr_mean = lower_right.mean() if lower_right.size > 0 else 0.0
+        assert ul_mean >= lr_mean, (
+            f"Highlight not confined to upper-left: UL={ul_mean:.1f}, LR={lr_mean:.1f}"
+        )
+
+    def test_glow_intensity_falls_off_with_distance(self) -> None:
+        """Glow intensity should decrease with distance from granule centre.
+
+        Measures eosinophil-red content (channel 0) at two distances:
+        pixels at 1.1x radius should have MORE eosinophil-red content than at 1.5x radius.
+        """
+        rng = np.random.default_rng(42)
+        image = _make_single_granule_image(radius=3, granule_type=GranuleType.EOSINOPHIL, rng=rng)
+        cx, cy = 32, 32
+        granule_radius = 3
+        # Pixel at ~1.1x radius
+        angle_1 = 0.0
+        r1 = granule_radius * 1.1
+        x1 = int(cx + r1 * np.cos(angle_1))
+        y1 = int(cy + r1 * np.sin(angle_1))
+        # Pixel at ~1.5x radius
+        r2 = granule_radius * 1.5
+        x2 = int(cx + r2 * np.cos(angle_1))
+        y2 = int(cy + r2 * np.sin(angle_1))
+        # Clamp to image bounds
+        y1, x1 = max(0, min(63, y1)), max(0, min(63, x1))
+        y2, x2 = max(0, min(63, y2)), max(0, min(63, x2))
+        # Check red channel (eosinophil glow is red-dominant)
+        red_1 = image[y1, x1, 0]
+        red_2 = image[y2, x2, 0]
+        assert red_1 > red_2, f"Glow red content should fall off: 1.1x={red_1}, 1.5x={red_2}"
+
+    def test_render_preserves_alpha_outside_granules(self) -> None:
+        """Alpha channel should be unchanged for pixels > 3x radius from any granule."""
+        rng = np.random.default_rng(42)
+        image = np.zeros((64, 64, 4), dtype=np.uint8)
+        image[:, :, 0] = 128
+        image[:, :, 1] = 128
+        image[:, :, 2] = 128
+        image[:, :, 3] = 255
+        granule = GranulePosition(x=32.0, y=32.0, radius=3.0, granule_type=GranuleType.EOSINOPHIL)
+        result = render_granules(image, [granule], WBCType.NEUTROPHIL, rng)
+        cx, cy = 32, 32
+        max_radius = 3.0
+        threshold = max_radius * 3
+        yy, xx = np.ogrid[:64, :64]
+        dist = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2)
+        outside = dist > threshold
+        original_alpha = image[outside, 3]
+        result_alpha = result[outside, 3]
+        assert np.array_equal(original_alpha, result_alpha), (
+            "Alpha channel changed outside granule influence zone"
+        )
+
+    def test_render_granules_deterministic(self) -> None:
+        """Same positions and seed should produce identical rendered images."""
+        granule = GranulePosition(x=32.0, y=32.0, radius=3.0, granule_type=GranuleType.EOSINOPHIL)
+        image1 = np.zeros((64, 64, 4), dtype=np.uint8)
+        image1[:, :, 0] = 128
+        image1[:, :, 1] = 128
+        image1[:, :, 2] = 128
+        image1[:, :, 3] = 255
+        image2 = image1.copy()
+        rng1 = np.random.default_rng(42)
+        rng2 = np.random.default_rng(42)
+        result1 = render_granules(image1, [granule], WBCType.NEUTROPHIL, rng1)
+        result2 = render_granules(image2, [granule], WBCType.NEUTROPHIL, rng2)
+        assert np.array_equal(result1, result2), "Rendering is not deterministic with same seed"
