@@ -5,6 +5,7 @@ from typing import Final
 import numpy as np
 import numpy.typing as npt
 from scipy.ndimage import gaussian_filter  # type: ignore[import-untyped]
+from skimage import draw  # type: ignore[import-not-found]
 
 from cell_gen.granules.placement import GranulePosition, GranuleType
 from cell_gen.types import WBCType
@@ -46,6 +47,8 @@ def render_granules(
     - Basophil: circles with shadow and highlight (rendered over nucleus).
     - Primary/azurophilic: circles with shadow.
 
+    Render order per granule: circle (opaque base) → shadow → highlight → glow.
+
     Args:
         image: RGBA image array to render granules onto.
         positions: List of granule positions and radii.
@@ -81,14 +84,14 @@ def render_granules(
                 )
                 radius = int(max(1, pos.radius))
 
+                # Circle first (opaque base), then effects on top
+                _render_circle(result, pos, radius, color, nucleus_mask)
                 if has_shadow:
                     _render_shadow(result, pos, radius)
                 if has_highlight:
                     _render_highlight(result, pos, radius)
                 if has_glow:
-                    _render_glow(result, pos, radius)
-
-                _render_circle(result, pos, radius, color, nucleus_mask)
+                    _render_glow(result, pos, radius, color)
 
     return result
 
@@ -107,38 +110,28 @@ def _render_circle(
     color: tuple[int, int, int],
     nucleus_mask: npt.NDArray[np.bool_] | None,
 ) -> None:
-    """Render a filled circle granule with alpha compositing."""
-    h, w = image.shape[:2]
-    cx, cy = int(pos.x), int(pos.y)
+    """Render a filled circle granule with alpha compositing.
 
-    # Clamp to image bounds
-    y_min = max(0, cy - radius)
-    y_max = min(h, cy + radius + 1)
-    x_min = max(0, cx - radius)
-    x_max = min(w, cx + radius + 1)
+    Uses skimage.draw.disk for vectorized circle mask generation.
+    The granule is rendered as an opaque (alpha=255) fill.
 
-    for y in range(y_min, y_max):
-        for x in range(x_min, x_max):
-            if (x - cx) ** 2 + (y - cy) ** 2 <= radius**2:
-                # For basophil: render over nucleus; for others: only cytoplasm
-                if (
-                    nucleus_mask is not None
-                    and pos.granule_type != GranuleType.BASOPHIL
-                    and nucleus_mask[y, x]
-                ):
-                    continue
-                # Alpha compositing: src over dst
-                src_rgb = np.array(color, dtype=np.float64)
-                src_a = 255.0
-                dst_rgb = image[y, x, :3].astype(np.float64)
-                dst_a = image[y, x, 3].astype(np.float64)
-                # Over operator: result = src + dst * (1 - src_alpha)
-                result_a = src_a + dst_a * (1.0 - src_a / 255.0)
-                result_rgb = src_rgb + dst_rgb * (1.0 - src_a / 255.0)
-                # Normalize by result alpha
-                result_rgb = np.where(result_a > 0, result_rgb / (result_a / 255.0), result_rgb)
-                image[y, x, :3] = np.clip(np.round(result_rgb), 0, 255).astype(np.uint8)
-                image[y, x, 3] = min(255, int(result_a))
+    Args:
+        image: RGBA image array to render onto.
+        pos: Granule position.
+        radius: Granule radius in pixels.
+        color: RGB colour for the granule.
+        nucleus_mask: Boolean mask of the nucleus region.
+            Non-basophil granules skip nucleus pixels.
+    """
+    rr, cc = draw.disk((int(pos.y), int(pos.x)), radius, shape=image.shape[:2])  # type: ignore[reportUnknownMemberType]
+
+    # For basophil: render over nucleus; for others: only cytoplasm
+    if nucleus_mask is not None and pos.granule_type != GranuleType.BASOPHIL:
+        valid = ~nucleus_mask[rr, cc]
+        rr, cc = rr[valid], cc[valid]
+
+    image[rr, cc, :3] = color
+    image[rr, cc, 3] = 255
 
 
 def _render_noise_overlay(
@@ -197,37 +190,36 @@ def _render_shadow(
     """Render a dark offset shadow 0.5 px to the lower-right of a granule.
 
     Per SPEC §5.3: slightly darker area offset 0.5 px to lower-right.
+    Uses a vectorized disk mask for the shadow region.
 
     Args:
         image: RGBA image array to render onto.
         pos: Granule position.
         radius: Granule radius in pixels.
     """
-    h, w = image.shape[:2]
     cx, cy = int(pos.x), int(pos.y)
     shadow_offset_x = 1  # 0.5 px rounded to 1 px for integer coordinates
     shadow_offset_y = 1
-
-    # Shadow region: slightly larger than granule, offset lower-right
     shadow_radius = int(radius * 1.1)
-    for dy in range(-shadow_radius, shadow_radius + 1):
-        y = cy + shadow_offset_y + dy
-        if y < 0 or y >= h:
-            continue
-        for dx in range(-shadow_radius, shadow_radius + 1):
-            x = cx + shadow_offset_x + dx
-            if x < 0 or x >= w:
-                continue
-            dist = (dx**2 + dy**2) ** 0.5
-            if dist <= radius * 0.9:
-                shadow_a = 0.2
-                current = image[y, x, :3].astype(np.float64)
-                dark = current * 0.7
-                image[y, x, :3] = np.clip(
-                    np.round(current * (1 - shadow_a) + dark * shadow_a),
-                    0,
-                    255,
-                ).astype(np.uint8)
+
+    # Disk mask centered at the offset position
+    rr, cc = draw.disk(  # pyright: ignore[reportUnknownMemberType]
+        (cy + shadow_offset_y, cx + shadow_offset_x),
+        shadow_radius,
+        shape=image.shape[:2],
+    )
+
+    # Only darken where dist <= radius * 0.9 from granule centre
+    dy = rr.astype(np.float64) - cy
+    dx = cc.astype(np.float64) - cx
+    dist = np.sqrt(dx**2 + dy**2)
+    valid = dist <= radius * 0.9
+    rr, cc = rr[valid], cc[valid]
+
+    current = image[rr, cc, :3].astype(np.float64)
+    dark = current * 0.7
+    shadow_a = 0.2
+    image[rr, cc, :3] = np.round(current * (1.0 - shadow_a) + dark * shadow_a).astype(np.uint8)
 
 
 def _render_highlight(
@@ -235,69 +227,93 @@ def _render_highlight(
     pos: GranulePosition,
     radius: int,
 ) -> None:
-    """Render a bright highlight on the upper-left portion of a granule."""
-    h, w = image.shape[:2]
-    cx, cy = int(pos.x), int(pos.y)
-    hl_r = int(radius * 0.5)
+    """Render a bright highlight on the upper-left portion of a granule.
 
-    # Upper-left quadrant only
-    for dy in range(-hl_r, 1):
-        y = cy + dy
-        if y < 0 or y >= h:
-            continue
-        for dx in range(-hl_r, 1):
-            x = cx + dx
-            if x < 0 or x >= w:
-                continue
-            dist = (dx**2 + dy**2) ** 0.5
-            if dist <= hl_r:
-                # Brighten by 25% with alpha=0.4
-                highlight_a = 0.4
-                current = image[y, x, :3].astype(np.float64)
-                bright = np.clip(current * 1.25, 0, 255)
-                image[y, x, :3] = np.clip(
-                    np.round(current * (1 - highlight_a) + bright * highlight_a),
-                    0,
-                    255,
-                ).astype(np.uint8)
-
-
-def _render_glow(
-    image: npt.NDArray[np.uint8],
-    pos: GranulePosition,
-    radius: int,
-) -> None:
-    """Render a soft Gaussian blur glow around an eosinophil granule.
-
-    Per SPEC §5.3: slight outward Gaussian blur, radius 1 px, opacity 0.3.
+    Uses a vectorized quarter-disk mask in the upper-left quadrant.
+    Brightens pixels by 25% with 40% blend weight.
 
     Args:
         image: RGBA image array to render onto.
         pos: Granule position.
         radius: Granule radius in pixels.
     """
-    h, w = image.shape[:2]
+    cx, cy = int(pos.x), int(pos.y)
+    hl_r = int(radius * 0.5)
+
+    # Bounding box for the upper-left quadrant
+    y_min = max(0, cy - hl_r)
+    y_max = min(image.shape[0], cy + 1)
+    x_min = max(0, cx - hl_r)
+    x_max = min(image.shape[1], cx + 1)
+    hh = y_max - y_min
+    wh = x_max - x_min
+    if hh <= 0 or wh <= 0:
+        return
+
+    # Local coordinates within the bounding box
+    local_y, local_x = np.ogrid[:hh, :wh]
+
+    # Upper-left corner mask (dy < 1 and dx < 1 in local coords)
+    quadrant_mask = (local_y < 1) & (local_x < 1)
+
+    # Disk mask centered at granule centre, filtered to bounding box
+    rr, cc = draw.disk((cy, cx), hl_r, shape=image.shape[:2])  # pyright: ignore[reportUnknownMemberType]
+    in_box = (rr >= y_min) & (rr < y_max) & (cc >= x_min) & (cc < x_max)
+    rr, cc = rr[in_box], cc[in_box]
+
+    # Map to local coordinates and apply quadrant mask
+    ly = rr - y_min
+    lx = cc - x_min
+    hl_pixels = quadrant_mask[ly, lx]
+    rr, cc = rr[hl_pixels], cc[hl_pixels]
+
+    current = image[rr, cc, :3].astype(np.float64)
+    bright = np.clip(current * 1.25, 0, 255)
+    highlight_a = 0.4
+    image[rr, cc, :3] = np.round(current * (1.0 - highlight_a) + bright * highlight_a).astype(
+        np.uint8
+    )
+
+
+def _render_glow(
+    image: npt.NDArray[np.uint8],
+    pos: GranulePosition,
+    radius: int,
+    color: tuple[int, int, int],
+) -> None:
+    """Render a soft Gaussian blur glow around a granule.
+
+    Per SPEC §5.3: slight outward Gaussian blur, radius 1 px, opacity 0.3.
+    Uses the granule's base colour for the glow tint.
+
+    Args:
+        image: RGBA image array to render onto.
+        pos: Granule position.
+        radius: Granule radius in pixels.
+        color: RGB colour for the glow tint.
+    """
     cx, cy = int(pos.x), int(pos.y)
     glow_radius = max(2, int(radius * 1.6))
 
     # Create a circle mask for the glow region
-    glow_mask = np.zeros((h, w), dtype=np.float64)
-    yy, xx = np.ogrid[:h, :w]
+    glow_mask = np.zeros(image.shape[:2], dtype=np.float64)
+    yy, xx = np.ogrid[: image.shape[0], : image.shape[1]]
     dist = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2)
     glow_mask[dist <= glow_radius] = 1.0
 
     # Apply Gaussian blur with sigma=1 for the glow effect
     glow_blur = gaussian_filter(glow_mask, sigma=1.0)
 
-    # Normalize to [0, 1] and apply eosinophil colour at 0.3 opacity
+    # Normalize to [0, 1] and apply colour at 0.3 opacity
     max_val = glow_blur.max() if glow_blur.max() > 0 else 1.0
     glow_blur /= max_val
 
-    eosin_rgb = np.array([224, 64, 32], dtype=np.float64)
     glow_a = glow_blur * 0.3
+    color_arr = np.array(color, dtype=np.float64)
 
-    for c in range(3):
-        current = image[:, :, c].astype(np.float64)
-        blended = current * (1.0 - glow_a) + eosin_rgb[c] * glow_a
-        clipped: npt.NDArray[np.uint8] = np.clip(np.round(blended), 0, 255).astype(np.uint8)  # pyright: ignore[reportUnknownMemberType]
-        image[:, :, c] = clipped
+    current = image[:, :, :3].astype(np.float64)
+    blended = (
+        current * (1.0 - glow_a[:, :, np.newaxis])
+        + color_arr[np.newaxis, np.newaxis, :] * glow_a[:, :, np.newaxis]
+    )
+    image[:, :, :3] = np.clip(np.round(blended), 0, 255).astype(np.uint8)
