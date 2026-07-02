@@ -40,6 +40,7 @@ reportUnusedVariable = true
 reportMissingTypeStubs = false
 reportUnknownVariableType = false
 reportUnknownArgumentType = false
+reportUnknownMemberType = false
 
 [tool.ruff]
 line-length = 100

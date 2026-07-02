@@ -74,7 +74,7 @@ def generate_vacuoles(
     radius_px_max = max(radius_px_min + 2.0, radius_px_max)
 
     # Get valid cytoplasm pixel coordinates
-    valid_pixels = np.argwhere(cytoplasm_mask & ~nucleus_mask)
+    valid_pixels: npt.NDArray[np.intp] = np.argwhere(cytoplasm_mask & ~nucleus_mask)
     if len(valid_pixels) == 0:
         return []
 
@@ -95,7 +95,7 @@ def generate_vacuoles(
     periphery_threshold = max_dist * 0.667  # outer third
     periphery_mask = distances > periphery_threshold
 
-    periphery_indices = np.where(periphery_mask)[0]
+    periphery_indices: npt.NDArray[np.intp] = np.where(periphery_mask)[0]
 
     vacuoles: list[Vacuole] = []
     n_periphery = int(count * _PERIPHERY_BIAS)
@@ -103,7 +103,7 @@ def generate_vacuoles(
 
     for _ in range(n_periphery):
         if len(periphery_indices) > 0:
-            idx = int(rng.choice(periphery_indices))
+            idx: int = int(rng.choice(periphery_indices))
         elif len(valid_pixels) > 0:
             idx = int(rng.integers(len(valid_pixels)))
         else:
@@ -228,7 +228,7 @@ def _compute_nucleus_centre(
     Returns:
         (x, y) centre of the nucleus, or None if mask is empty.
     """
-    indices = np.argwhere(nucleus_mask)
+    indices: npt.NDArray[np.intp] = np.argwhere(nucleus_mask)
     if len(indices) == 0:
         return None
     # indices is (row, col) = (y, x)

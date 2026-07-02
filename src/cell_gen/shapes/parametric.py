@@ -48,7 +48,7 @@ def generate_cell_boundary(
     r = radius_px * (1.0 + perturbation)
     x = r * np.cos(theta)
     y = r * np.sin(theta)
-    return np.column_stack([x, y])
+    return np.column_stack([x, y]).astype(np.float64)
 
 
 def _compute_perturbation(
@@ -123,7 +123,7 @@ def generate_rbc_boundary(
     r = radius_px * (1.0 + perturbation)
     x = r * np.cos(theta)
     y = r * np.sin(theta)
-    return np.column_stack([x, y])
+    return np.column_stack([x, y]).astype(np.float64)
 
 
 def render_rbc(

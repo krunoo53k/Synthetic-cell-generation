@@ -4,7 +4,7 @@ from typing import Final
 
 import numpy as np
 import numpy.typing as npt
-from perlin_numpy import (
+from perlin_numpy import (  # pyright: ignore[reportMissingImports]
     generate_fractal_noise_2d,  # pyright: ignore[reportMissingTypeStubs, reportUnknownVariableType]
 )
 
