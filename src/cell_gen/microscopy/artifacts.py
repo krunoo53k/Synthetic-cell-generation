@@ -6,6 +6,7 @@ from scipy.ndimage import convolve, gaussian_filter  # type: ignore[import-untyp
 from scipy.ndimage import shift as ndimage_shift
 
 from cell_gen.config import (
+    CHROMATIC_ABERRATION_EDGE_THRESHOLD,
     CHROMATIC_ABERRATION_SHIFT,
     CHROMATIC_ABERRATION_SIGMA,
     DUST_SCRATCH_COUNT_MAX,
@@ -87,16 +88,16 @@ def apply_chromatic_aberration(
     gy = convolve(smoothed, sobel_y, mode="reflect")
     edge_mag = np.sqrt(gx**2 + gy**2)
 
-    # Threshold: only apply at edges above 30% of max edge magnitude
-    threshold = edge_mag.max() * 0.3
+    # Threshold: only apply at edges above configured fraction of max edge magnitude
+    threshold = edge_mag.max() * CHROMATIC_ABERRATION_EDGE_THRESHOLD
     edge_mask = edge_mag > threshold
 
     # Shift R channel right, B channel left using interpolation for sub-pixel accuracy
     r = image[:, :, 0].astype(np.float64)
     b = image[:, :, 2].astype(np.float64)
 
-    r_shifted = ndimage_shift(r, shift=round(shift), order=1, mode="reflect")
-    b_shifted = ndimage_shift(b, shift=-round(shift), order=1, mode="reflect")
+    r_shifted = ndimage_shift(r, shift=shift, order=1, mode="reflect")
+    b_shifted = ndimage_shift(b, shift=-shift, order=1, mode="reflect")
 
     # Blend shifted channels only at edges
     result = image.copy()
