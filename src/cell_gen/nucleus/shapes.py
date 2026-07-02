@@ -6,14 +6,27 @@ from scipy.ndimage import binary_dilation, binary_erosion  # type: ignore[import
 from skimage import draw  # type: ignore[reportUnknownVariableType]
 
 from cell_gen.config import (
+    BAND_ARC_RADIUS_FRACTION,
+    BAND_ARC_SPAN_MAX_DEG,
+    BAND_ARC_SPAN_MIN_DEG,
+    BAND_ARC_START_MAX_DEG,
+    BAND_THICKNESS_FRACTION_MAX,
+    BAND_THICKNESS_FRACTION_MIN,
     BASOPHIL_LOBE_COUNT,
     BASOPHIL_LOBE_SIZE_UM_MAX,
     BASOPHIL_LOBE_SIZE_UM_MIN,
+    BILOBED_LOBE_OFFSET_FRACTION,
+    LYMPHOCYTE_LARGE_PERTURBATION,
     LYMPHOCYTE_PERTURBATION,
+    MONOCYTE_INDENTATION_CANVAS_SIZE,
     MONOCYTE_NUCLEAR_PERTURBATION,
     NC_RATIO,
+    NEUTROPHIL_ARC_SPAN_MAX_DEG,
+    NEUTROPHIL_ARC_SPAN_MIN_DEG,
     NEUTROPHIL_LOBE_COUNT_MAX,
     NEUTROPHIL_LOBE_COUNT_MIN,
+    NEUTROPHIL_LOBE_OFFSET_FRACTION,
+    NEUTROPHIL_LOBE_RADIUS_FRACTION,
 )
 from cell_gen.shapes.parametric import generate_cell_boundary
 from cell_gen.types import WBCType
@@ -70,11 +83,12 @@ def _generate_mononuclear_nucleus(
     theta = np.linspace(0, 2 * np.pi, 200, endpoint=False)
     perturbation = np.zeros_like(theta)
 
-    coefficients = (
-        LYMPHOCYTE_PERTURBATION
-        if wbc_type in (WBCType.LYMPHOCYTE_SMALL, WBCType.LYMPHOCYTE_LARGE)
-        else MONOCYTE_NUCLEAR_PERTURBATION
-    )
+    if wbc_type == WBCType.LYMPHOCYTE_LARGE:
+        coefficients = LYMPHOCYTE_LARGE_PERTURBATION
+    elif wbc_type == WBCType.LYMPHOCYTE_SMALL:
+        coefficients = LYMPHOCYTE_PERTURBATION
+    else:
+        coefficients = MONOCYTE_NUCLEAR_PERTURBATION
 
     for amp, freq, func_type in coefficients:
         if func_type == "sin":
@@ -117,14 +131,18 @@ def _generate_segmented_nucleus(
     # Scale lobes proportionally to cell size for correct N:C ratio (~0.25)
     # Nucleus area ≈ 25% of cell area → with 3-4 lobes, each lobe area ≈ cell_area * 0.25 / n_lobe
     # lobe_radius ≈ cell_radius * sqrt(0.25 / (n_lobe * π)) ≈ cell_radius * 0.28
-    lobe_radius = cell_radius_px * 0.28
+    lobe_radius = cell_radius_px * NEUTROPHIL_LOBE_RADIUS_FRACTION
 
     # Arrange lobes in an arc spanning ~200 degrees, centred on the right side
-    arc_span: float = float(rng.uniform(np.radians(180), np.radians(220)))  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType]
+    arc_span: float = float(
+        rng.uniform(
+            np.radians(NEUTROPHIL_ARC_SPAN_MIN_DEG), np.radians(NEUTROPHIL_ARC_SPAN_MAX_DEG)
+        )
+    )  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType]
     arc_start: float = float(-arc_span / 2 + rng.uniform(-np.radians(15), np.radians(15)))  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType]
 
     # Offset: keep lobes close enough that they overlap the nucleus centre
-    offset = lobe_radius * 0.55
+    offset = lobe_radius * NEUTROPHIL_LOBE_OFFSET_FRACTION
 
     lobes: list[npt.NDArray[np.float64]] = []
     lobe_centres: list[tuple[float, float]] = []
@@ -237,7 +255,7 @@ def _generate_bilobed_nucleus(
     lobes: list[npt.NDArray[np.float64]] = []
     for i in range(lobe_count):
         angle = i * np.pi - np.pi / 2
-        offset = cell_radius_px * 0.25
+        offset = cell_radius_px * BILOBED_LOBE_OFFSET_FRACTION
         cx = offset * np.cos(angle)
         cy = offset * np.sin(angle)
 
@@ -283,7 +301,7 @@ def _apply_monocyte_indentation(
     _indent_side = projections > projections.max() * 0.3
 
     # Create filled mask for morphological ops
-    h, w = 128, 128
+    h, w = MONOCYTE_INDENTATION_CANVAS_SIZE, MONOCYTE_INDENTATION_CANVAS_SIZE
     scale_x = (x_max - x_min) / (w - 1) if w > 1 else 1
     scale_y = (y_max - y_min) / (h - 1) if h > 1 else 1
     mask = np.zeros((h, w), dtype=np.bool_)
@@ -322,7 +340,7 @@ def _apply_monocyte_indentation(
     hull_cx = hull_points[:, 0].mean()
     hull_cy = hull_points[:, 1].mean()
     angles = np.arctan2(hull_points[:, 0] - hull_cx, hull_points[:, 1] - hull_cy)
-    sorted_idx = np.argsort(angles)
+    sorted_idx: npt.NDArray[np.intp] = np.argsort(angles)
     hull_sorted = hull_points[sorted_idx]
 
     return hull_sorted
@@ -349,14 +367,21 @@ def _generate_band_neutrophil(  # pyright: ignore[reportUnusedFunction]
     from scipy.interpolate import make_interp_spline  # type: ignore[import-not-found]
 
     # Band thickness scaled to cell size for correct N:C ratio (~0.25)
-    thickness_px: float = float(rng.uniform(cell_radius_px * 0.25, cell_radius_px * 0.40))  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType]
+    thickness_px: float = float(
+        rng.uniform(
+            cell_radius_px * BAND_THICKNESS_FRACTION_MIN,
+            cell_radius_px * BAND_THICKNESS_FRACTION_MAX,
+        )
+    )  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType]
     # Arc span: 180-270 degrees
-    arc_span: float = float(rng.uniform(np.radians(180), np.radians(270)))  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType]
+    arc_span: float = float(
+        rng.uniform(np.radians(BAND_ARC_SPAN_MIN_DEG), np.radians(BAND_ARC_SPAN_MAX_DEG))
+    )  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType]
     # Arc oriented horizontally: from right side curving around left (opening left)
-    arc_start: float = float(rng.uniform(0, np.radians(90)))  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType]
+    arc_start: float = float(rng.uniform(0, np.radians(BAND_ARC_START_MAX_DEG)))  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType]
 
     # Arc radius scaled to cell size
-    arc_radius: float = cell_radius_px * 0.50
+    arc_radius: float = cell_radius_px * BAND_ARC_RADIUS_FRACTION
 
     # Generate control points for a C-shaped curve
     n_points = 30
