@@ -30,18 +30,50 @@ LYMPHOCYTE_PERTURBATION: Final[list[tuple[float, int, str]]] = [
     (0.03, 2, "sin"),
 ]
 
+# Reactive (large) lymphocytes have skirt-like irregularity — per SPEC §2
+LYMPHOCYTE_LARGE_PERTURBATION: Final[list[tuple[float, int, str]]] = [
+    (0.03, 2, "sin"),
+    (0.02, 4, "cos"),
+]
+
 PERTURBATION_COEFFICIENTS: Final[dict[WBCType, list[tuple[float, int, str]]]] = {
     WBCType.NEUTROPHIL: NEUTROPHIL_PERTURBATION,
     WBCType.EOSINOPHIL: EOSINOPHIL_PERTURBATION,
     WBCType.BASOPHIL: BASOPHIL_PERTURBATION,
     WBCType.MONOCYTE: MONOCYTE_PERTURBATION,
     WBCType.LYMPHOCYTE_SMALL: LYMPHOCYTE_PERTURBATION,
-    WBCType.LYMPHOCYTE_LARGE: LYMPHOCYTE_PERTURBATION,
+    WBCType.LYMPHOCYTE_LARGE: LYMPHOCYTE_LARGE_PERTURBATION,
     WBCType.BAND_NEUTROPHIL: NEUTROPHIL_PERTURBATION,
 }
 
 # Cell size coefficient of variation — per SPEC §1
 CELL_SIZE_CV: Final[float] = 0.08
+
+# Target canvas fill fraction for single-cell generation — per SPEC §8.1
+TARGET_CELL_CANVAS_FILL: Final[float] = 0.40
+
+# Neutrophil lobe geometry — per SPEC §3.1
+NEUTROPHIL_LOBE_RADIUS_FRACTION: Final[float] = 0.28
+NEUTROPHIL_ARC_SPAN_MIN_DEG: Final[float] = 180.0
+NEUTROPHIL_ARC_SPAN_MAX_DEG: Final[float] = 220.0
+NEUTROPHIL_LOBE_OFFSET_FRACTION: Final[float] = 0.55
+
+# Eosinophil/basophil bilobed nucleus geometry — per SPEC §3.1
+BILOBED_LOBE_OFFSET_FRACTION: Final[float] = 0.25
+
+# Monocyte indentation canvas size — large enough for morphological ops
+MONOCYTE_INDENTATION_CANVAS_SIZE: Final[int] = 128
+
+# Band neutrophil nucleus geometry — per SPEC §3.1
+BAND_THICKNESS_FRACTION_MIN: Final[float] = 0.25
+BAND_THICKNESS_FRACTION_MAX: Final[float] = 0.40
+BAND_ARC_SPAN_MIN_DEG: Final[float] = 180.0
+BAND_ARC_SPAN_MAX_DEG: Final[float] = 270.0
+BAND_ARC_START_MAX_DEG: Final[float] = 90.0
+BAND_ARC_RADIUS_FRACTION: Final[float] = 0.50
+
+# Chromatic aberration edge threshold — per SPEC §8.4
+CHROMATIC_ABERRATION_EDGE_THRESHOLD: Final[float] = 0.30
 
 # Noise amplitude per cell type
 NOISE_AMP: Final[dict[WBCType, float]] = {
@@ -257,15 +289,6 @@ CHROMATIN_PARAMS: Final[dict[WBCType, ChromatinParams]] = {
 # ============================================================
 # Granule parameters — per SPEC §5
 # ============================================================
-GRANULE_COUNT: Final[dict[WBCType, tuple[int, int]]] = {
-    WBCType.NEUTROPHIL: (80, 200),
-    WBCType.EOSINOPHIL: (50, 100),
-    WBCType.BASOPHIL: (200, 500),
-    WBCType.MONOCYTE: (0, 0),
-    WBCType.LYMPHOCYTE_SMALL: (0, 0),
-    WBCType.LYMPHOCYTE_LARGE: (0, 20),
-    WBCType.BAND_NEUTROPHIL: (80, 200),
-}
 
 # Granule radius in um
 GRANULE_RADIUS_UM: Final[dict[WBCType, float]] = {
