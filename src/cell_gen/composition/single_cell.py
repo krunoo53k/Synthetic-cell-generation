@@ -15,6 +15,7 @@ from cell_gen.config import (
     MICROSCOPE_RESOLUTION_UM_PER_PX,
     NEUTROPHIL_FILAMENT_WIDTH_UM_MAX,
     NEUTROPHIL_FILAMENT_WIDTH_UM_MIN,
+    TARGET_CELL_CANVAS_FILL,
 )
 from cell_gen.cytoplasm.fill import render_cytoplasm
 from cell_gen.cytoplasm.hof import render_perinuclear_hof
@@ -70,7 +71,7 @@ def generate_single_cell(
     # Scale cell radius to fill 30-60% of canvas width per SPEC §8.1
     # Use 40% as target (midpoint of 30-60% range)
     canvas_min = min(w, h)
-    target_cell_diameter_px = canvas_min * 0.40
+    target_cell_diameter_px = canvas_min * TARGET_CELL_CANVAS_FILL
     cell_radius_px = target_cell_diameter_px / 2.0
 
     # Apply 8% coefficient of variation for individual cell size jitter — per SPEC §1
