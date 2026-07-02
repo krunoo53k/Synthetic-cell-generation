@@ -221,3 +221,6 @@ __marimo__/
 
 # Generated output images
 outputs/
+
+# opencode plans (local scratch, not part of the codebase)
+.opencode/plans/
