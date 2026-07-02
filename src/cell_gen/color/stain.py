@@ -103,21 +103,21 @@ def apply_uneven_staining(
         Image with uneven staining applied.
     """
     h, w = image.shape[:2]
-    gradient = np.zeros((h, w), dtype=np.float64)
     freq_x = float(rng.uniform(0.5, 2.0))
     freq_y = float(rng.uniform(0.5, 2.0))
     phase_x = float(rng.uniform(0, 2 * np.pi))
     phase_y = float(rng.uniform(0, 2 * np.pi))
-    for y in range(h):
-        for x in range(w):
-            gradient[y, x] = (
-                brightness_variation
-                * (
-                    np.sin(freq_x * x / w * 2 * np.pi + phase_x)
-                    + np.sin(freq_y * y / h * 2 * np.pi + phase_y)
-                )
-                / 2.0
-            )
+
+    yy, xx = np.ogrid[:h, :w]
+    gradient = (
+        brightness_variation
+        * (
+            np.sin(freq_x * xx / w * 2 * np.pi + phase_x)
+            + np.sin(freq_y * yy / h * 2 * np.pi + phase_y)
+        )
+        / 2.0
+    )
+
     result = image.astype(np.float64)
     result[:, :, :3] = result[:, :, :3] * (1.0 + gradient[:, :, np.newaxis])
     result[:, :, 3] = image[:, :, 3]  # preserve alpha
