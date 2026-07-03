@@ -365,8 +365,9 @@ def _alpha_over_region(
     dst_a = dst[:, :, 3] / 255.0
 
     src_a_3 = src_a[:, :, np.newaxis]
+    dst_a_3 = dst_a[:, :, np.newaxis]
     result_a = src_a + dst_a * (1.0 - src_a)
-    result_rgb = src_rgb + dst_rgb * (1.0 - src_a_3)
+    result_rgb = src_rgb * src_a_3 + dst_rgb * dst_a_3 * (1.0 - src_a_3)
 
     safe_a = np.where(result_a > 0, result_a, 1.0)
     result_rgb = result_rgb / safe_a[:, :, np.newaxis]
@@ -448,7 +449,7 @@ def _rotate_image(
     alpha = image[:, :, 3:4].astype(np.float64)
 
     rgb_rotated = rotate(rgb, angle_deg, reshape=False, order=1, mode="constant", cval=0)
-    alpha_rotated = rotate(alpha, angle_deg, reshape=False, order=0, mode="constant", cval=0)
+    alpha_rotated = rotate(alpha, angle_deg, reshape=False, order=1, mode="constant", cval=0)
 
     result = np.zeros_like(image)
     result[:, :, :3] = np.clip(np.round(rgb_rotated), 0, 255).astype(np.uint8)

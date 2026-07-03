@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 import numpy.typing as npt
+from scipy.ndimage import gaussian_filter  # type: ignore[import-not-found]
 from skimage import draw  # type: ignore[reportUnknownVariableType]
 
 from cell_gen.color.palette import BACKGROUND
@@ -263,6 +264,11 @@ def generate_single_cell(
         # 11e: Optical artifacts + resolution limit — SPEC §8.1, §8.4
         image = apply_artifacts(image=image, rng=rng)
 
+    # Anti-alias cell boundary: blur alpha channel to soften hard polygon edges
+    alpha = image[:, :, 3].astype(np.float64)
+    alpha = gaussian_filter(alpha, sigma=1.0)
+    image[:, :, 3] = np.clip(np.round(alpha), 0, 255).astype(np.uint8)
+
     return image
 
 
@@ -292,8 +298,9 @@ def _alpha_over(
 
     # Over operator (broadcast src_a to 3 channels)
     src_a_3 = src_a[:, :, np.newaxis]
+    dst_a_3 = dst_a[:, :, np.newaxis]
     result_a = src_a + dst_a * (1.0 - src_a)
-    result_rgb = src_rgb + dst_rgb * (1.0 - src_a_3)
+    result_rgb = src_rgb * src_a_3 + dst_rgb * dst_a_3 * (1.0 - src_a_3)
 
     # Un-premultiply: divide by result alpha
     safe_a = np.where(result_a > 0, result_a, 1.0)
