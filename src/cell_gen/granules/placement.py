@@ -71,7 +71,7 @@ _GRANULE_COLOURS: dict[GranuleType, tuple[int, int, int]] = {
     GranuleType.SECONDARY: (240, 220, 210),  # faint pinkish-lilac
     GranuleType.PRIMARY: (96, 32, 80),  # reddish-purple azurophilic
     GranuleType.EOSINOPHIL: (224, 64, 32),  # brilliant red-orange
-    GranuleType.BASOPHIL: (32, 16, 64),  # deep purple/blue-black
+    GranuleType.BASOPHIL: (24, 12, 48),  # deep purple/blue-black — per SPEC §7.2
     GranuleType.AZUROPHILIC: (96, 32, 80),  # reddish-purple
 }
 
@@ -80,8 +80,18 @@ _GRANULE_RADIUS_UM: dict[GranuleType, float] = {
     GranuleType.SECONDARY: 0.35,  # 0.2-0.5 um
     GranuleType.PRIMARY: 0.55,  # 0.3-0.8 um
     GranuleType.EOSINOPHIL: 0.75,  # 0.5-1.0 um
-    GranuleType.BASOPHIL: 1.0,  # 0.5-1.5 um
+    GranuleType.BASOPHIL: 1.5,  # 0.75-2.25 um (50% CV) — coarse granules per SPEC §5.1
     GranuleType.AZUROPHILIC: 0.75,  # 0.5-1.0 um
+}
+
+# Granule size CV (coefficient of variation) per type — per SPEC §5.1
+# Basophil: 30-50% CV for variable coarse granules
+_GRANULE_SIZE_CV: dict[GranuleType, float] = {
+    GranuleType.SECONDARY: 0.0,   # uniform (rendered as noise overlay)
+    GranuleType.PRIMARY: 0.15,
+    GranuleType.EOSINOPHIL: 0.15,
+    GranuleType.BASOPHIL: 0.50,   # 30-50% CV — per SPEC §5.1
+    GranuleType.AZUROPHILIC: 0.15,
 }
 
 # Granule count ranges per cell type — per SPEC §5.1
@@ -89,7 +99,7 @@ _GRANULE_RADIUS_UM: dict[GranuleType, float] = {
 _GRANULE_COUNTS: dict[WBCType, tuple[int, int]] = {
     WBCType.NEUTROPHIL: (80, 10),  # 50-100 secondary, 5-15 primary
     WBCType.EOSINOPHIL: (75, 0),  # 50-100 eosinophil
-    WBCType.BASOPHIL: (300, 0),  # 200-500 basophil granules, OVER_NUCLEUS strategy
+    WBCType.BASOPHIL: (120, 0),  # 80-120 basophil granules, EVEN across full cell — per SPEC §5.1
     WBCType.MONOCYTE: (0, 0),
     WBCType.LYMPHOCYTE_SMALL: (0, 0),
     WBCType.LYMPHOCYTE_LARGE: (0, 0),  # LGL uses azurophilic
@@ -100,7 +110,10 @@ _GRANULE_COUNTS: dict[WBCType, tuple[int, int]] = {
 _PLACEMENT_STRATEGIES: dict[WBCType, tuple[PlacementStrategy, PlacementStrategy]] = {
     WBCType.NEUTROPHIL: (PlacementStrategy.EVEN, PlacementStrategy.SPARSE),
     WBCType.EOSINOPHIL: (PlacementStrategy.EVEN, PlacementStrategy.EVEN),
-    WBCType.BASOPHIL: (PlacementStrategy.OVER_NUCLEUS, PlacementStrategy.OVER_NUCLEUS),
+    WBCType.BASOPHIL: (
+        PlacementStrategy.OVER_NUCLEUS,
+        PlacementStrategy.OVER_NUCLEUS,
+    ),  # full cell coverage — per SPEC §5.4
     WBCType.MONOCYTE: (PlacementStrategy.EVEN, PlacementStrategy.EVEN),
     WBCType.LYMPHOCYTE_SMALL: (PlacementStrategy.EVEN, PlacementStrategy.EVEN),
     WBCType.LYMPHOCYTE_LARGE: (PlacementStrategy.SCATTERED, PlacementStrategy.SCATTERED),
@@ -144,14 +157,20 @@ def place_granules(
     positions: list[GranulePosition] = []
 
     # Determine placement masks for secondary and primary granules
-    # OVER_NUCLEUS strategy places granules across the entire cell (including nucleus)
+    # OVER_NUCLEUS / CLUMPED-basophil: granules placed across entire cell (including nucleus)
+    # per SPEC §5.4 — basophil granules obscure the nucleus
     full_cell_mask = cytoplasm_mask | nucleus_mask
-    if sec_strategy == PlacementStrategy.OVER_NUCLEUS:
+    _is_basophil = wbc_type == WBCType.BASOPHIL
+    if sec_strategy == PlacementStrategy.OVER_NUCLEUS or (
+        sec_strategy == PlacementStrategy.CLUMPED and _is_basophil
+    ):
         sec_placement_mask = full_cell_mask.copy()
     else:
         sec_placement_mask = cytoplasm_mask & ~nucleus_mask
 
-    if pri_strategy == PlacementStrategy.OVER_NUCLEUS:
+    if pri_strategy == PlacementStrategy.OVER_NUCLEUS or (
+        pri_strategy == PlacementStrategy.CLUMPED and _is_basophil
+    ):
         pri_placement_mask = full_cell_mask.copy()
     else:
         pri_placement_mask = cytoplasm_mask & ~nucleus_mask
@@ -225,9 +244,9 @@ def _place_single_type(
 
     match strategy:
         case PlacementStrategy.EVEN | PlacementStrategy.EVEN_DENSE:
-            return _place_even(valid_pixels, count, radius_px, placement_mask, granule_type, rng)
+            positions = _place_even(valid_pixels, count, radius_px, placement_mask, granule_type, rng)
         case PlacementStrategy.SPARSE:
-            return _place_sparse(
+            positions = _place_sparse(
                 valid_pixels,
                 placement_mask,
                 count,
@@ -237,9 +256,9 @@ def _place_single_type(
                 rng,
             )
         case PlacementStrategy.CLUMPED:
-            return _place_clumped(valid_pixels, count, radius_px, placement_mask, granule_type, rng)
+            positions = _place_clumped(valid_pixels, count, radius_px, placement_mask, granule_type, rng)
         case PlacementStrategy.SCATTERED:
-            return _place_scattered(
+            positions = _place_scattered(
                 valid_pixels,
                 count,
                 radius_px,
@@ -249,11 +268,20 @@ def _place_single_type(
                 rng,
             )
         case PlacementStrategy.OVER_NUCLEUS:
-            return _place_over_nucleus(
+            positions = _place_over_nucleus(
                 valid_pixels, count, radius_px, placement_mask, granule_type, rng
             )
         case _:
-            return _place_even(valid_pixels, count, radius_px, placement_mask, granule_type, rng)
+            positions = _place_even(valid_pixels, count, radius_px, placement_mask, granule_type, rng)
+
+    # Apply size CV to each granule's radius — per SPEC §5.1
+    size_cv = _GRANULE_SIZE_CV.get(granule_type, 0.0)
+    if size_cv > 0 and len(positions) > 0:
+        scales = rng.normal(1.0, size_cv, len(positions))
+        for i, pos in enumerate(positions):
+            pos.radius = max(0.5, pos.radius * float(scales[i]))
+
+    return positions
 
 
 def _place_even(
@@ -441,8 +469,13 @@ def _poisson_disc_sampling(
         return False
 
     positions: list[GranulePosition] = []
-    active: list[int] = [int(rng.integers(0, len(valid_pixels)))]
-    max_attempts = 30
+
+    # Start with multiple seeds for dense packing — each seed can place ~1 granule
+    # before its neighborhood fills, so we need enough seeds for the target count
+    n_initial_seeds = min(count, max(10, min(50, len(valid_pixels))))
+    seed_indices = rng.choice(len(valid_pixels), size=n_initial_seeds, replace=False)
+    active: list[int] = [int(idx) for idx in seed_indices]
+    max_attempts = 100
 
     while len(positions) < count and active:
         idx = int(rng.integers(len(active)))

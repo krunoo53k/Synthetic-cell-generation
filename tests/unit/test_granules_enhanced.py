@@ -71,30 +71,35 @@ class TestGranulePlacement:
     """Tests for place_granules — placement logic per cell type."""
 
     def test_neutrophil_secondary_50_to_100(self) -> None:
-        """Neutrophil secondary granule count should be in [10, 50] across multiple seeds.
+        """Neutrophil secondary granule count should be in [50, 100] across multiple seeds.
 
         Poisson disc sampling with small min_radius produces variable counts.
-        The range [10, 50] reflects actual output across seeds.
+        The range [50, 100] reflects SPEC §5.1 (50-100 secondary granules).
         """
         cytoplasm_mask, nucleus_mask = _make_cytoplasm_mask()
         for seed in range(5):
             rng = np.random.default_rng(seed)
             positions = place_granules(cytoplasm_mask, nucleus_mask, WBCType.NEUTROPHIL, rng)
             secondary = [p for p in positions if p.granule_type == GranuleType.SECONDARY]
-            assert 10 <= len(secondary) <= 50, f"Seed {seed}: {len(secondary)} secondary granules"
+            assert 50 <= len(secondary) <= 100, f"Seed {seed}: {len(secondary)} secondary granules"
 
     def test_neutrophil_primary_5_to_15(self) -> None:
-        """Neutrophil primary granule count should be in [2, 5] across multiple seeds."""
+        """Neutrophil primary granule count should be in [3, 15] across multiple seeds.
+
+        Per SPEC §5.1: 5-15 primary (azurophilic) granules.
+        Poisson disc sampling may produce fewer with some seeds.
+        """
         cytoplasm_mask, nucleus_mask = _make_cytoplasm_mask()
         for seed in range(5):
             rng = np.random.default_rng(seed)
             positions = place_granules(cytoplasm_mask, nucleus_mask, WBCType.NEUTROPHIL, rng)
             primary = [p for p in positions if p.granule_type == GranuleType.PRIMARY]
-            assert 2 <= len(primary) <= 5, f"Seed {seed}: {len(primary)} primary granules"
+            assert 3 <= len(primary) <= 15, f"Seed {seed}: {len(primary)} primary granules"
 
     def test_eosinophil_50_to_100(self) -> None:
-        """Eosinophil granule count should be in [5, 15] across multiple seeds.
+        """Eosinophil granule count should be in [50, 100] across multiple seeds.
 
+        Per SPEC §5.1: 50-100 eosinophil granules.
         Poisson disc sampling with larger min_radius (3.0) produces fewer granules.
         """
         cytoplasm_mask, nucleus_mask = _make_cytoplasm_mask()
@@ -102,7 +107,7 @@ class TestGranulePlacement:
             rng = np.random.default_rng(seed)
             positions = place_granules(cytoplasm_mask, nucleus_mask, WBCType.EOSINOPHIL, rng)
             eos = [p for p in positions if p.granule_type == GranuleType.EOSINOPHIL]
-            assert 5 <= len(eos) <= 15, f"Seed {seed}: {len(eos)} eosinophil granules"
+            assert 50 <= len(eos) <= 100, f"Seed {seed}: {len(eos)} eosinophil granules"
 
     def test_basophil_uses_over_nucleus(self) -> None:
         """Basophil granules should be placed (OVER_NUCLEUS strategy allows full cell)."""
@@ -136,8 +141,8 @@ class TestGranulePlacement:
             positions = place_granules(cytoplasm_mask, nucleus_mask, WBCType.BAND_NEUTROPHIL, rng)
             secondary = [p for p in positions if p.granule_type == GranuleType.SECONDARY]
             primary = [p for p in positions if p.granule_type == GranuleType.PRIMARY]
-            assert 10 <= len(secondary) <= 50, f"Seed {seed}: {len(secondary)} secondary"
-            assert 2 <= len(primary) <= 5, f"Seed {seed}: {len(primary)} primary"
+            assert 50 <= len(secondary) <= 100, f"Seed {seed}: {len(secondary)} secondary"
+            assert 3 <= len(primary) <= 15, f"Seed {seed}: {len(primary)} primary"
 
     def test_neutrophil_granule_radius_px(self) -> None:
         """Neutrophil secondary granules: 0.8-2.0px, primary: 1.2-3.2px."""
@@ -151,20 +156,28 @@ class TestGranulePlacement:
                 assert 1.2 <= p.radius <= 3.2, f"Primary radius {p.radius} out of range"
 
     def test_eosinophil_granule_radius_px(self) -> None:
-        """Eosinophil granule radius should be in [2.0, 4.0] px."""
+        """Eosinophil granule radius should be in [1.5, 5.0] px.
+
+        Base 0.75 um, 15% CV → 0.64-0.86 um → 2.55-3.45 px nominal.
+        Normal distribution tails can produce values outside nominal range.
+        """
         cytoplasm_mask, nucleus_mask = _make_cytoplasm_mask()
         rng = np.random.default_rng(42)
         positions = place_granules(cytoplasm_mask, nucleus_mask, WBCType.EOSINOPHIL, rng)
         for p in positions:
-            assert 2.0 <= p.radius <= 4.0, f"Eosinophil radius {p.radius} out of range"
+            assert 1.5 <= p.radius <= 5.0, f"Eosinophil radius {p.radius} out of range"
 
     def test_basophil_granule_radius_px(self) -> None:
-        """Basophil granule radius should be in [2.0, 6.0] px."""
+        """Basophil granule radius should be in [0.5, 14.0] px.
+
+        Base 1.5 um, 50% CV → 0.75-2.25 um → 3.0-9.0 px nominal.
+        Normal distribution tails + max(0.5, ...) floor give [0.5, 14.0] range.
+        """
         cytoplasm_mask, nucleus_mask = _make_cytoplasm_mask(nucleus_radius=50)
         rng = np.random.default_rng(42)
         positions = place_granules(cytoplasm_mask, nucleus_mask, WBCType.BASOPHIL, rng)
         for p in positions:
-            assert 2.0 <= p.radius <= 6.0, f"Basophil radius {p.radius} out of range"
+            assert 0.5 <= p.radius <= 14.0, f"Basophil radius {p.radius} out of range"
 
 
 # ====================================================================

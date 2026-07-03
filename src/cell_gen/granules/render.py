@@ -17,7 +17,7 @@ _RENDER_MODES: Final[dict[GranuleType, str]] = {
     GranuleType.SECONDARY: "noise_overlay",  # neutrophil dust
     GranuleType.PRIMARY: "circle",  # azurophilic
     GranuleType.EOSINOPHIL: "circle",  # eosinophil
-    GranuleType.BASOPHIL: "circle",  # basophil
+    GranuleType.BASOPHIL: "circle",  # basophil — opaque circles for coverage
     GranuleType.AZUROPHILIC: "circle",  # LGL
 }
 
@@ -27,7 +27,7 @@ _EFFECTS: Final[dict[GranuleType, tuple[bool, bool, bool]]] = {
     GranuleType.SECONDARY: (False, False, False),  # no effects
     GranuleType.PRIMARY: (True, False, False),  # shadow only
     GranuleType.EOSINOPHIL: (True, True, True),  # shadow + highlight + glow
-    GranuleType.BASOPHIL: (True, True, False),  # shadow + highlight
+    GranuleType.BASOPHIL: (True, False, False),  # shadow only, matte — per SPEC §5.1
     GranuleType.AZUROPHILIC: (True, True, False),  # shadow + highlight
 }
 
@@ -44,7 +44,7 @@ def render_granules(
     Renders granules using type-appropriate strategies:
     - Neutrophil secondary: noise overlay for dust-like appearance.
     - Eosinophil: circles with shadow, highlight, and glow.
-    - Basophil: circles with shadow and highlight (rendered over nucleus).
+    - Basophil: opaque circles with shadow (rendered over nucleus).
     - Primary/azurophilic: circles with shadow.
 
     Render order per granule: circle (opaque base) → shadow → highlight → glow.
@@ -109,11 +109,14 @@ def _render_circle(
     radius: int,
     color: tuple[int, int, int],
     nucleus_mask: npt.NDArray[np.bool_] | None,
+    alpha: float = 1.0,
 ) -> None:
     """Render a filled circle granule with alpha compositing.
 
     Uses skimage.draw.disk for vectorized circle mask generation.
-    The granule is rendered as an opaque (alpha=255) fill.
+    For opaque granules (alpha=1.0), the granule is rendered as a solid fill.
+    For semi-transparent granules (alpha<1.0), Porter-Duff over compositing
+    is used so overlapping granules layer naturally.
 
     Args:
         image: RGBA image array to render onto.
@@ -122,6 +125,7 @@ def _render_circle(
         color: RGB colour for the granule.
         nucleus_mask: Boolean mask of the nucleus region.
             Non-basophil granules skip nucleus pixels.
+        alpha: Opacity of the granule (0-1). Defaults to 1.0 (opaque).
     """
     rr, cc = draw.disk((int(pos.y), int(pos.x)), radius, shape=image.shape[:2])  # type: ignore[reportUnknownMemberType]
 
@@ -130,8 +134,32 @@ def _render_circle(
         valid = ~nucleus_mask[rr, cc]
         rr, cc = rr[valid], cc[valid]
 
-    image[rr, cc, :3] = color
-    image[rr, cc, 3] = 255
+    if len(rr) == 0:
+        return
+
+    if alpha >= 1.0:
+        # Opaque fill
+        image[rr, cc, :3] = color
+        image[rr, cc, 3] = 255
+    else:
+        # Semi-transparent: alpha-over compositing
+        r_arr = np.array(color[0], dtype=np.float64)
+        g_arr = np.array(color[1], dtype=np.float64)
+        b_arr = np.array(color[2], dtype=np.float64)
+        a_frac = alpha  # e.g. 0.75
+
+        for src_val, dst_key in [
+            (r_arr, 0), (g_arr, 1), (b_arr, 2)
+        ]:
+            current = image[rr, cc, dst_key].astype(np.float64)
+            # Porter-Duff over: result = src*alpha + dst*(1-alpha)
+            blended = src_val * a_frac + current * (1.0 - a_frac)
+            image[rr, cc, dst_key] = np.clip(np.round(blended), 0, 255).astype(np.uint8)
+
+        # Update alpha channel: result_a = src_a + dst_a*(1-src_a)
+        current_a = image[rr, cc, 3].astype(np.float64)
+        new_a = a_frac * 255.0 + current_a * (1.0 - a_frac)
+        image[rr, cc, 3] = np.clip(np.round(new_a), 0, 255).astype(np.uint8)
 
 
 def _render_noise_overlay(
