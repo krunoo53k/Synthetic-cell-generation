@@ -44,7 +44,7 @@ def render_granules(
     Renders granules using type-appropriate strategies:
     - Neutrophil secondary: noise overlay for dust-like appearance.
     - Eosinophil: circles with shadow, highlight, and glow.
-    - Basophil: opaque circles with shadow (rendered over nucleus).
+    - Basophil: semi-transparent circles with shadow (rendered over nucleus).
     - Primary/azurophilic: circles with shadow.
 
     Render order per granule: circle (opaque base) → shadow → highlight → glow.
@@ -75,6 +75,8 @@ def render_granules(
         if mode == "noise_overlay":
             _render_noise_overlay(result, granule_positions, base_color, rng)
         else:
+            # Basophil granules are semi-transparent for natural layering
+            granule_alpha = 0.75 if granule_type == GranuleType.BASOPHIL else 1.0
             for pos in granule_positions:
                 variation = rng.uniform(-0.15, 0.15)
                 color = (
@@ -84,8 +86,8 @@ def render_granules(
                 )
                 radius = int(max(1, pos.radius))
 
-                # Circle first (opaque base), then effects on top
-                _render_circle(result, pos, radius, color, nucleus_mask)
+                # Circle first (base), then effects on top
+                _render_circle(result, pos, radius, color, nucleus_mask, alpha=granule_alpha)
                 if has_shadow:
                     _render_shadow(result, pos, radius)
                 if has_highlight:
@@ -125,7 +127,8 @@ def _render_circle(
         color: RGB colour for the granule.
         nucleus_mask: Boolean mask of the nucleus region.
             Non-basophil granules skip nucleus pixels.
-        alpha: Opacity of the granule (0-1). Defaults to 1.0 (opaque).
+        alpha: Opacity of the granule (0-1). Basophil granules use 0.75
+            for natural layering; other granules use 1.0 (opaque).
     """
     rr, cc = draw.disk((int(pos.y), int(pos.x)), radius, shape=image.shape[:2])  # type: ignore[reportUnknownMemberType]
 

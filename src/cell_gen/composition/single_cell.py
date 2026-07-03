@@ -205,7 +205,7 @@ def generate_single_cell(
         rng=rng,
     )
 
-    # --- Step 9: Place granules and vacuoles (defer rendering to after microscopy) ---
+    # --- Step 9: Place granules and vacuoles ---
     granule_positions = place_granules(
         cytoplasm_mask=cytoplasm_mask,
         nucleus_mask=nucleus_mask,
@@ -219,45 +219,7 @@ def generate_single_cell(
         rng=rng,
     )
 
-    # --- Step 10: Apply microscopy effects ---
-
-    if apply_microscopy:
-        # 10a: Composite onto slide background so microscopy effects
-        # (vignette, DoF) have something to act on — SPEC §7.1, §8
-        bg = np.full((h, w, 4), (*BACKGROUND, 255), dtype=np.uint8)
-        image = _alpha_over(image.astype(np.float64), bg.astype(np.float64))
-        image = np.clip(image, 0, 255).astype(np.uint8)
-
-        # 10b: Stain variation (SPEC §7.4) — colour noise, stain gradient, precipitate
-        image = apply_gaussian_noise(image=image, rng=rng)
-        image = apply_uneven_staining(image=image, rng=rng)
-        image = apply_stain_precipitate(image=image, rng=rng)
-
-        # 10c: Depth of field blur — region-based per SPEC §8.2
-        image = apply_depth_of_field_blur(
-            image=image,
-            nucleus_mask=nucleus_mask,
-            cytoplasm_mask=cytoplasm_mask,
-        )
-
-        # 10d: Illumination (vignette + directional bias + centre gradient) — SPEC §8.3
-        image = apply_illumination(
-            image=image,
-            center_x=center_x,
-            center_y=center_y,
-        )
-
-        # 10e: Optical artifacts + resolution limit — SPEC §8.1, §8.4
-        image = apply_artifacts(image=image, rng=rng)
-
-    # Anti-alias cell boundary: blur alpha channel to soften hard polygon edges
-    alpha = image[:, :, 3].astype(np.float64)
-    alpha = gaussian_filter(alpha, sigma=1.0)
-    image[:, :, 3] = np.clip(np.round(alpha), 0, 255).astype(np.uint8)
-
-    # --- Step 11: Render granules and vacuoles as the final layer ---
-    # Rendered after microscopy effects so granules stay dark/opaque
-    # and are not washed out by background compositing
+    # --- Step 10: Render granules and vacuoles ---
     image = render_granules(
         image=image,
         positions=granule_positions,
@@ -270,6 +232,45 @@ def generate_single_cell(
         vacuoles=vacuoles,
         wbc_type=wbc_type,
     )
+
+    # --- Step 11: Apply microscopy effects ---
+
+    if apply_microscopy:
+        # 11a: Composite onto slide background so microscopy effects
+        # (vignette, DoF) have something to act on — SPEC §7.1, §8
+        # Skip for basophils: granules are so dense the background never
+        # shows through, and compositing washes out the dark granule colors.
+        if wbc_type != WBCType.BASOPHIL:
+            bg = np.full((h, w, 4), (*BACKGROUND, 255), dtype=np.uint8)
+            image = _alpha_over(image.astype(np.float64), bg.astype(np.float64))
+            image = np.clip(image, 0, 255).astype(np.uint8)
+
+        # 11b: Stain variation (SPEC §7.4) — colour noise, stain gradient, precipitate
+        image = apply_gaussian_noise(image=image, rng=rng)
+        image = apply_uneven_staining(image=image, rng=rng)
+        image = apply_stain_precipitate(image=image, rng=rng)
+
+        # 11c: Depth of field blur — region-based per SPEC §8.2
+        image = apply_depth_of_field_blur(
+            image=image,
+            nucleus_mask=nucleus_mask,
+            cytoplasm_mask=cytoplasm_mask,
+        )
+
+        # 11d: Illumination (vignette + directional bias + centre gradient) — SPEC §8.3
+        image = apply_illumination(
+            image=image,
+            center_x=center_x,
+            center_y=center_y,
+        )
+
+        # 11e: Optical artifacts + resolution limit — SPEC §8.1, §8.4
+        image = apply_artifacts(image=image, rng=rng)
+
+    # Anti-alias cell boundary: blur alpha channel to soften hard polygon edges
+    alpha = image[:, :, 3].astype(np.float64)
+    alpha = gaussian_filter(alpha, sigma=1.0)
+    image[:, :, 3] = np.clip(np.round(alpha), 0, 255).astype(np.uint8)
 
     return image
 
