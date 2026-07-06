@@ -187,10 +187,10 @@ class TestGranuleColours:
         assert _GRANULE_COLOURS[GranuleType.EOSINOPHIL] == (224, 64, 32)
 
     def test_basophil_granule_colour(self) -> None:
-        """Basophil granule colour must be (24, 12, 48) per SPEC §7.2."""
+        """Basophil granule colour must be (20, 25, 80) dark navy blue per SPEC §5.1."""
         from cell_gen.granules.placement import _GRANULE_COLOURS
 
-        assert _GRANULE_COLOURS[GranuleType.BASOPHIL] == (24, 12, 48)
+        assert _GRANULE_COLOURS[GranuleType.BASOPHIL] == (20, 25, 80)
 
     def test_neutrophil_primary_granule_colour(self) -> None:
         """Primary (azurophilic) granule colour must be (96, 32, 80)."""

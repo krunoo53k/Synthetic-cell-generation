@@ -71,7 +71,7 @@ _GRANULE_COLOURS: dict[GranuleType, tuple[int, int, int]] = {
     GranuleType.SECONDARY: (240, 220, 210),  # faint pinkish-lilac
     GranuleType.PRIMARY: (96, 32, 80),  # reddish-purple azurophilic
     GranuleType.EOSINOPHIL: (224, 64, 32),  # brilliant red-orange
-    GranuleType.BASOPHIL: (24, 12, 48),  # deep purple/blue-black — per SPEC §7.2
+    GranuleType.BASOPHIL: (20, 25, 80),  # dark navy blue — per SPEC §5.1
     GranuleType.AZUROPHILIC: (96, 32, 80),  # reddish-purple
 }
 
@@ -87,10 +87,10 @@ _GRANULE_RADIUS_UM: dict[GranuleType, float] = {
 # Granule size CV (coefficient of variation) per type — per SPEC §5.1
 # Basophil: 30-50% CV for variable coarse granules
 _GRANULE_SIZE_CV: dict[GranuleType, float] = {
-    GranuleType.SECONDARY: 0.0,   # uniform (rendered as noise overlay)
+    GranuleType.SECONDARY: 0.0,  # uniform (rendered as noise overlay)
     GranuleType.PRIMARY: 0.15,
     GranuleType.EOSINOPHIL: 0.15,
-    GranuleType.BASOPHIL: 0.50,   # 30-50% CV — per SPEC §5.1
+    GranuleType.BASOPHIL: 0.50,  # 30-50% CV — per SPEC §5.1
     GranuleType.AZUROPHILIC: 0.15,
 }
 
@@ -99,7 +99,7 @@ _GRANULE_SIZE_CV: dict[GranuleType, float] = {
 _GRANULE_COUNTS: dict[WBCType, tuple[int, int]] = {
     WBCType.NEUTROPHIL: (80, 10),  # 50-100 secondary, 5-15 primary
     WBCType.EOSINOPHIL: (75, 0),  # 50-100 eosinophil
-    WBCType.BASOPHIL: (120, 0),  # 80-120 basophil granules, EVEN across full cell — per SPEC §5.1
+    WBCType.BASOPHIL: (50, 0),  # 20-50 basophil granules, OVER nucleus — per SPEC §5.1
     WBCType.MONOCYTE: (0, 0),
     WBCType.LYMPHOCYTE_SMALL: (0, 0),
     WBCType.LYMPHOCYTE_LARGE: (0, 0),  # LGL uses azurophilic
@@ -244,7 +244,9 @@ def _place_single_type(
 
     match strategy:
         case PlacementStrategy.EVEN | PlacementStrategy.EVEN_DENSE:
-            positions = _place_even(valid_pixels, count, radius_px, placement_mask, granule_type, rng)
+            positions = _place_even(
+                valid_pixels, count, radius_px, placement_mask, granule_type, rng
+            )
         case PlacementStrategy.SPARSE:
             positions = _place_sparse(
                 valid_pixels,
@@ -256,7 +258,9 @@ def _place_single_type(
                 rng,
             )
         case PlacementStrategy.CLUMPED:
-            positions = _place_clumped(valid_pixels, count, radius_px, placement_mask, granule_type, rng)
+            positions = _place_clumped(
+                valid_pixels, count, radius_px, placement_mask, granule_type, rng
+            )
         case PlacementStrategy.SCATTERED:
             positions = _place_scattered(
                 valid_pixels,
@@ -272,7 +276,9 @@ def _place_single_type(
                 valid_pixels, count, radius_px, placement_mask, granule_type, rng
             )
         case _:
-            positions = _place_even(valid_pixels, count, radius_px, placement_mask, granule_type, rng)
+            positions = _place_even(
+                valid_pixels, count, radius_px, placement_mask, granule_type, rng
+            )
 
     # Apply size CV to each granule's radius — per SPEC §5.1
     size_cv = _GRANULE_SIZE_CV.get(granule_type, 0.0)

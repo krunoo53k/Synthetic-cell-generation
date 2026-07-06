@@ -34,7 +34,7 @@ CELL_PALETTE: Final[dict[WBCType, dict[str, RGB]]] = {
     WBCType.BASOPHIL: {
         "cytoplasm": (245, 235, 230),
         "nucleus": (32, 16, 64),
-        "granules": (24, 12, 48),
+        "granules": (20, 25, 80),
     },
     WBCType.MONOCYTE: {
         "cytoplasm": (168, 184, 192),

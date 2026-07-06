@@ -76,7 +76,7 @@ def render_granules(
             _render_noise_overlay(result, granule_positions, base_color, rng)
         else:
             # Basophil granules are semi-transparent for natural layering
-            granule_alpha = 0.75 if granule_type == GranuleType.BASOPHIL else 1.0
+            granule_alpha = 0.4 if granule_type == GranuleType.BASOPHIL else 1.0
             for pos in granule_positions:
                 variation = rng.uniform(-0.15, 0.15)
                 color = (
@@ -89,7 +89,8 @@ def render_granules(
                 # Circle first (base), then effects on top
                 _render_circle(result, pos, radius, color, nucleus_mask, alpha=granule_alpha)
                 if has_shadow:
-                    _render_shadow(result, pos, radius)
+                    shadow_alpha = 0.1 if granule_type == GranuleType.BASOPHIL else 0.2
+                    _render_shadow(result, pos, radius, alpha=shadow_alpha)
                 if has_highlight:
                     _render_highlight(result, pos, radius)
                 if has_glow:
@@ -151,9 +152,7 @@ def _render_circle(
         b_arr = np.array(color[2], dtype=np.float64)
         a_frac = alpha  # e.g. 0.75
 
-        for src_val, dst_key in [
-            (r_arr, 0), (g_arr, 1), (b_arr, 2)
-        ]:
+        for src_val, dst_key in [(r_arr, 0), (g_arr, 1), (b_arr, 2)]:
             current = image[rr, cc, dst_key].astype(np.float64)
             # Porter-Duff over: result = src*alpha + dst*(1-alpha)
             blended = src_val * a_frac + current * (1.0 - a_frac)
@@ -217,6 +216,7 @@ def _render_shadow(
     image: npt.NDArray[np.uint8],
     pos: GranulePosition,
     radius: int,
+    alpha: float = 0.2,
 ) -> None:
     """Render a dark offset shadow 0.5 px to the lower-right of a granule.
 
@@ -227,6 +227,7 @@ def _render_shadow(
         image: RGBA image array to render onto.
         pos: Granule position.
         radius: Granule radius in pixels.
+        alpha: Shadow blend weight (0-1). Lower for matte granules like basophils.
     """
     cx, cy = int(pos.x), int(pos.y)
     shadow_offset_x = 1  # 0.5 px rounded to 1 px for integer coordinates
@@ -249,8 +250,7 @@ def _render_shadow(
 
     current = image[rr, cc, :3].astype(np.float64)
     dark = current * 0.7
-    shadow_a = 0.2
-    image[rr, cc, :3] = np.round(current * (1.0 - shadow_a) + dark * shadow_a).astype(np.uint8)
+    image[rr, cc, :3] = np.round(current * (1.0 - alpha) + dark * alpha).astype(np.uint8)
 
 
 def _render_highlight(
