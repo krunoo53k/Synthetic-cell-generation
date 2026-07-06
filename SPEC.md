@@ -139,7 +139,7 @@ Some lymphocytes show a pale Golgi zone adjacent to the nucleus:
 | Neutrophil — secondary (specific) | 0.2–0.5 | 50–100 | Even | (240, 220, 210) faint pinkish-lilac | None | "Dust-like"; render as texture overlay rather than individual dots |
 | Neutrophil — primary (azurophilic) | 0.3–0.8 | 5–15 | Sparse, denser near nucleus | (96, 32, 80) reddish-purple | None | Distinct dark dots |
 | Eosinophil | 0.5–1.0 | 50–100 | Even, densely packed | (224, 64, 32) brilliant red-orange | **High** | Uniform size (10–20% CV); specular highlight + glow |
-| Basophil | 0.5–1.5 | 20–50 | Coarse, clumped | (32, 16, 64) deep purple/blue-black | Low (matte) | Variable size (30–50% CV); placed **over** nucleus region |
+| Basophil | 0.5–1.5 | 20–50 | Coarse, clumped | (20, 25, 80) dark navy blue | Low (matte) | Variable size (30–50% CV); placed **over** nucleus region |
 | Lymphocyte LGL | 0.5–1.0 | 5–15 | Scattered, near periphery | (96, 32, 80) reddish-purple | None | Only in large granular lymphocytes |
 
 Size CV = coefficient of variation for per-granule radius jitter.
@@ -215,7 +215,7 @@ Reactive monocytes: count and size at upper end of range.
 | Eosinophil | Granules | (224, 64, 32) |
 | Basophil | Cytoplasm | (245, 235, 230) |
 | Basophil | Nucleus | (32, 16, 64) |
-| Basophil | Granules | (24, 12, 48) |
+| Basophil | Granules | (20, 25, 80) |
 | Monocyte | Cytoplasm | (168, 184, 192) |
 | Monocyte | Nucleus | (96, 48, 128) |
 | Monocyte | Vacuoles | (240, 230, 220) |

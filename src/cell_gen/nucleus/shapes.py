@@ -13,8 +13,6 @@ from cell_gen.config import (
     BAND_THICKNESS_FRACTION_MAX,
     BAND_THICKNESS_FRACTION_MIN,
     BASOPHIL_LOBE_COUNT,
-    BASOPHIL_LOBE_SIZE_UM_MAX,
-    BASOPHIL_LOBE_SIZE_UM_MIN,
     BILOBED_LOBE_OFFSET_FRACTION,
     LYMPHOCYTE_LARGE_PERTURBATION,
     LYMPHOCYTE_PERTURBATION,
@@ -237,8 +235,9 @@ def _generate_bilobed_nucleus(
 ) -> list[npt.NDArray[np.float64]]:
     """Generate a bilobed nucleus for eosinophils/basophils.
 
-    Returns a list of two lobe boundaries, each offset from the origin
-    along the x-axis. The lobes are connected by filaments in the
+    Lobe size is scaled to maintain the species-appropriate N:C ratio.
+    For basophils (N:C = 0.33), each lobe radius is ~41% of cell radius.
+    The lobes are offset from center and connected by filaments in the
     composition stage via _bridge_lobes.
 
     Args:
@@ -250,12 +249,15 @@ def _generate_bilobed_nucleus(
         List of two (N, 2) arrays, one per lobe boundary.
     """
     lobe_count = BASOPHIL_LOBE_COUNT
-    lobe_radius = ((BASOPHIL_LOBE_SIZE_UM_MIN + BASOPHIL_LOBE_SIZE_UM_MAX) / 2 / 0.25) * 0.5
+    nc_ratio = NC_RATIO.get(wbc_type, 0.25)
+    # For bilobed nucleus: 2 * pi * r_lobe^2 / (pi * R_cell^2) = nc_ratio
+    # Solving: r_lobe = R_cell * sqrt(nc_ratio / lobe_count)
+    lobe_radius = cell_radius_px * (nc_ratio / lobe_count) ** 0.5
 
     lobes: list[npt.NDArray[np.float64]] = []
     for i in range(lobe_count):
-        angle = i * np.pi - np.pi / 2
-        offset = cell_radius_px * BILOBED_LOBE_OFFSET_FRACTION
+        angle = i * np.pi + rng.uniform(-np.pi / 6, np.pi / 6)
+        offset = cell_radius_px * BILOBED_LOBE_OFFSET_FRACTION * rng.uniform(0.8, 1.2)
         cx = offset * np.cos(angle)
         cy = offset * np.sin(angle)
 

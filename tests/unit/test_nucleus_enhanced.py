@@ -300,7 +300,7 @@ class TestNucleusShapeMetrics:
             assert 0.05 <= ratio <= 0.30, f"Seed {seed}: N:C ratio {ratio:.3f} not in [0.05, 0.30]"
 
     def test_nc_ratio_basophil(self) -> None:
-        """Basophil N:C ratio should be in [0.05, 0.30]."""
+        """Basophil N:C ratio should be in [0.25, 0.40] per SPEC §3.2 (1:2)."""
         for seed in range(10):
             rng = np.random.default_rng(seed)
             result = generate_nucleus_shape(
@@ -311,7 +311,7 @@ class TestNucleusShapeMetrics:
             cell = _cell_mask(50.0)
             nuc = _nucleus_mask_from_shape(result)
             ratio = _compute_nc_ratio(cell, nuc)
-            assert 0.05 <= ratio <= 0.30, f"Seed {seed}: N:C ratio {ratio:.3f} not in [0.05, 0.30]"
+            assert 0.25 <= ratio <= 0.40, f"Seed {seed}: N:C ratio {ratio:.3f} not in [0.25, 0.40]"
 
     def test_nc_ratio_monocyte(self) -> None:
         """Monocyte N:C ratio should be in [0.25, 0.40]."""

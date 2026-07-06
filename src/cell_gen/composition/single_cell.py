@@ -116,12 +116,16 @@ def generate_single_cell(
             rr, cc = draw.polygon(ly, lx, shape=(h, w))  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
             nucleus_mask[rr, cc] = True
 
-        # Connect lobes with thin filaments
-        filament_width_px = (
-            (NEUTROPHIL_FILAMENT_WIDTH_UM_MIN + NEUTROPHIL_FILAMENT_WIDTH_UM_MAX)
-            / 2
-            / MICROSCOPE_RESOLUTION_UM_PER_PX
-        )
+        # Connect lobes with filaments — basophils use thicker bridges (0.5-0.75 um)
+        # since nucleus is often obscured by granules; neutrophils use thin filaments (0.2-0.5 um)
+        if wbc_type == WBCType.BASOPHIL:
+            filament_width_px = (0.5 + 0.75) / 2 / MICROSCOPE_RESOLUTION_UM_PER_PX
+        else:
+            filament_width_px = (
+                (NEUTROPHIL_FILAMENT_WIDTH_UM_MIN + NEUTROPHIL_FILAMENT_WIDTH_UM_MAX)
+                / 2
+                / MICROSCOPE_RESOLUTION_UM_PER_PX
+            )
         # Compute actual lobe centres (mean of boundary) in canvas coords
         lobe_centres = [
             (float(lobe[:, 0].mean()) + center_x, float(lobe[:, 1].mean()) + center_y)

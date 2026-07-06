@@ -68,8 +68,9 @@ def generate_chromatin_texture(
     result = np.zeros((h, w, 4), dtype=np.uint8)
     result[y_min : y_max + 1, x_min : x_max + 1] = chromatin
 
-    # Alpha=0 outside nucleus (safety — should already be zero)
-    result[~nucleus_mask, 3] = 0
+    # Clear RGB and alpha outside nucleus (chromatin fills bounding box,
+    # but C-shape nuclei have empty corners that must not leak color)
+    result[~nucleus_mask] = 0
 
     return result
 
