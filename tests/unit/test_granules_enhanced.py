@@ -401,18 +401,21 @@ class TestGranuleRenderingEffects:
     def test_highlight_visible_on_grey_background(self) -> None:
         """Highlight should be clearly visible on a neutral grey (128) background.
 
-        The highlight blends white (255) at 0.45 opacity with the grey
-        background (128), producing pixels around 185 — well above the
-        background level.
+        The highlight blends white (255) at 0.45 opacity with the underlying
+        colour, making the highlight pixel closer to white than surrounding
+        granule pixels (higher minimum channel value).
         """
         rng = np.random.default_rng(42)
         image = _make_single_granule_image(radius=3, granule_type=GranuleType.EOSINOPHIL, rng=rng)
         cx, cy = 32, 32
-        # Check that at least some pixels in the upper-left are significantly
-        # brighter than the grey background (128).
         upper_left = image[cy - 2 : cy + 1, cx - 2 : cx + 1, :3].astype(np.float64)
-        bright_pixels = np.sum(upper_left > 140)
-        assert bright_pixels > 0, "No bright highlight pixels found on grey background"
+        min_channels = upper_left.min(axis=-1)
+        highlight_min = min_channels[1, 1]  # center pixel (31, 31)
+        surrounding_min = np.delete(min_channels, 4).max()  # max of surrounding 8 pixels
+        assert highlight_min > surrounding_min, (
+            f"Highlight pixel not closer to white: center_min={highlight_min:.0f}, "
+            f"surrounding_max={surrounding_min:.0f}"
+        )
 
 
 # ====================================================================

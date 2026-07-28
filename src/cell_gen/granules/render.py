@@ -31,6 +31,13 @@ _EFFECTS: Final[dict[GranuleType, tuple[bool, bool, bool]]] = {
     GranuleType.AZUROPHILIC: (True, True, False),  # shadow + highlight
 }
 
+# Highlight parameters per SPEC section 5.3 — refractile granules have a
+# white/light highlight at ~10 o'clock, ~30% of granule diameter,
+# opacity 0.3-0.5.
+_HIGHLIGHT_DIAMETER_FRACTION: Final[float] = 0.3
+_HIGHLIGHT_OFFSET_FRACTION: Final[float] = 0.4
+_HIGHLIGHT_OPACITY: Final[float] = 0.45
+
 
 def render_granules(
     image: npt.NDArray[np.uint8],
@@ -276,14 +283,16 @@ def _render_highlight(
 
     # Highlight diameter should be about 30% of granule diameter,
     # so highlight radius is about 30% of granule radius.
-    hl_radius = max(1, int(radius * 0.3))
+    hl_radius = max(1, int(radius * _HIGHLIGHT_DIAMETER_FRACTION))
 
     # Place the highlight toward the upper-left / 10 o'clock position.
-    offset = max(1, int(radius * 0.4))
+    offset = max(1, int(radius * _HIGHLIGHT_OFFSET_FRACTION))
     hx = cx - offset
     hy = cy - offset
 
-    rr, cc = draw.disk((hy, hx), hl_radius, shape=image.shape[:2])  # type: ignore[reportUnknownMemberType]
+    rr, cc = draw.disk(  # pyright: ignore[reportUnknownMemberType]  # skimage.draw has no type stubs
+        (hy, hx), hl_radius, shape=image.shape[:2]
+    )
 
     if len(rr) == 0:
         return
@@ -301,7 +310,7 @@ def _render_highlight(
 
     current = image[rr, cc, :3].astype(np.float64)
     white = np.full_like(current, 255.0)
-    opacity = 0.45
+    opacity = _HIGHLIGHT_OPACITY
 
     blended = current * (1.0 - opacity) + white * opacity
     image[rr, cc, :3] = np.clip(np.round(blended), 0, 255).astype(np.uint8)
