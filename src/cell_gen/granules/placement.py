@@ -100,15 +100,16 @@ _GRANULE_SIZE_CV: dict[GranuleType, float] = {
 }
 
 # Granule count ranges per cell type — per SPEC §5.1
-# (secondary_count, primary_count)
-_GRANULE_COUNTS: dict[WBCType, tuple[int, int]] = {
-    WBCType.NEUTROPHIL: (80, 10),  # 50-100 secondary, 5-15 primary
-    WBCType.EOSINOPHIL: (75, 0),  # 50-100 eosinophil
-    WBCType.BASOPHIL: (50, 0),  # 20-50 basophil granules, OVER nucleus — per SPEC §5.1
-    WBCType.MONOCYTE: (0, 0),
-    WBCType.LYMPHOCYTE_SMALL: (0, 0),
-    WBCType.LYMPHOCYTE_LARGE: (0, 0),  # LGL uses azurophilic
-    WBCType.BAND_NEUTROPHIL: (80, 10),
+# Format: (secondary_range, primary_or_azurophilic_range)
+# Each range is (min, max) — counts are sampled uniformly at generation time.
+_GRANULE_COUNT_RANGES: Final[dict[WBCType, tuple[tuple[int, int], tuple[int, int]]]] = {
+    WBCType.NEUTROPHIL: ((50, 100), (5, 15)),
+    WBCType.EOSINOPHIL: ((50, 100), (0, 0)),
+    WBCType.BASOPHIL: ((20, 50), (0, 0)),
+    WBCType.MONOCYTE: ((0, 0), (0, 0)),
+    WBCType.LYMPHOCYTE_SMALL: ((0, 0), (0, 0)),
+    WBCType.LYMPHOCYTE_LARGE: ((0, 0), (5, 15)),
+    WBCType.BAND_NEUTROPHIL: ((50, 100), (5, 15)),
 }
 
 # Placement strategy per cell type
@@ -155,7 +156,11 @@ def place_granules(
         h, w = cytoplasm_mask.shape
         nucleus_centre_px = (float(w) / 2.0, float(h) / 2.0)
 
-    sec_count, pri_count = _GRANULE_COUNTS.get(wbc_type, (0, 0))
+    sec_range, pri_range = _GRANULE_COUNT_RANGES.get(wbc_type, ((0, 0), (0, 0)))
+
+    sec_count = int(rng.integers(sec_range[0], sec_range[1] + 1)) if sec_range[1] > 0 else 0
+    pri_count = int(rng.integers(pri_range[0], pri_range[1] + 1)) if pri_range[1] > 0 else 0
+
     sec_strategy, pri_strategy = _PLACEMENT_STRATEGIES.get(
         wbc_type, (PlacementStrategy.EVEN, PlacementStrategy.EVEN)
     )
@@ -395,24 +400,39 @@ def _place_scattered(
     render_scale: RenderScale,
     rng: np.random.Generator,
 ) -> list[GranulePosition]:
-    """Uniform random sample with peripheral skew for LGL."""
-    n = min(count, len(valid_pixels))
-    indices = rng.choice(len(valid_pixels), size=n, replace=False)
-    selected = valid_pixels[indices]
+    """Uniform random sample with peripheral skew for LGL.
+
+    Keeps sampling until the requested count is placed or a safe attempt
+    limit is reached. This ensures LGL azurophilic granules (5-15) appear
+    reliably even with the peripheral-skew rejection.
+    """
+    if len(valid_pixels) == 0 or count == 0:
+        return []
 
     # For LGL: skew toward periphery using biological cell radius
     cell_radius_um = CELL_RADIUS_UM[WBCType.LYMPHOCYTE_LARGE]
     max_dist_px = render_scale.to_px(cell_radius_um)
+    peripheral_threshold = max_dist_px * 0.6
 
     positions: list[GranulePosition] = []
-    for y, x in selected:
+    used: set[tuple[int, int]] = set()
+    max_attempts = max(100, count * 50)
+
+    for _ in range(max_attempts):
+        if len(positions) >= count:
+            break
+        idx = int(rng.integers(len(valid_pixels)))
+        y, x = int(valid_pixels[idx, 0]), int(valid_pixels[idx, 1])
+        if (y, x) in used:
+            continue
+        used.add((y, x))
         dist = np.sqrt((x - nucleus_centre_px[0]) ** 2 + (y - nucleus_centre_px[1]) ** 2)
-        # Skew: prefer positions > 60% of max distance
-        if dist < max_dist_px * 0.6 and rng.random() < 0.5:
-            continue  # reject near-centre positions
+        if dist < peripheral_threshold and rng.random() < 0.5:
+            continue
         positions.append(
             GranulePosition(x=float(x), y=float(y), radius=radius_px, granule_type=granule_type)
         )
+
     return positions
 
 
