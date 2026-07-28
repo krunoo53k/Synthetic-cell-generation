@@ -23,6 +23,7 @@ from cell_gen.config import (
     RBC_DIAMETER_UM_MAX,
     RBC_DIAMETER_UM_MIN,
     WBC_DIAMETER_UM,
+    single_cell_render_scale,
 )
 from cell_gen.microscopy.artifacts import apply_artifacts
 from cell_gen.microscopy.depth_of_field import apply_depth_of_field_blur
@@ -60,7 +61,8 @@ def generate_blood_smear(
     if rng is None:
         rng = np.random.default_rng(42)
 
-    render_scale = DEFAULT_RENDER_SCALE
+    # Physical scale for the final blood smear canvas and RBCs
+    physical_scale = DEFAULT_RENDER_SCALE
 
     if image_size is None:
         image_size = BLOOD_SMEAR_CANVAS_SIZE
@@ -87,16 +89,21 @@ def generate_blood_smear(
     all_cells: list[UInt8Array] = []
     for wbc_type, count in cell_counts.items():
         for _ in range(count):
+            # Use effective presentation scale for WBC generation on 256x256 offscreen canvas
+            wbc_generation_scale = single_cell_render_scale(
+                wbc_type=wbc_type,
+                image_size=(256, 256),
+            )
             cell = generate_single_cell(
                 wbc_type=wbc_type,
                 image_size=(256, 256),
-                render_scale=render_scale,
+                render_scale=wbc_generation_scale,
                 rng=rng,
                 apply_microscopy=False,
             )
-            # Resize to biological pixel diameter
+            # Resize to biological pixel diameter using physical scale
             diameter_um = WBC_DIAMETER_UM.get(wbc_type, 12.0)
-            diameter_px = int(render_scale.to_px(diameter_um))
+            diameter_px = int(physical_scale.to_px(diameter_um))
             cell = _resize_cell(cell, diameter_px)
             # Random rotation
             angle = float(rng.uniform(0, CELL_ROTATION_RANGE_DEG)) * np.pi / 180.0
@@ -116,8 +123,8 @@ def generate_blood_smear(
 
     # --- Step 2: Generate and place RBCs (background layer, around WBCs) ---
     rbc_count = int(rng.integers(BLOOD_SMEAR_RBC_COUNT_MIN, BLOOD_SMEAR_RBC_COUNT_MAX + 1))
-    rbc_diameter_px_min = render_scale.to_px(RBC_DIAMETER_UM_MIN)
-    rbc_diameter_px_max = render_scale.to_px(RBC_DIAMETER_UM_MAX)
+    rbc_diameter_px_min = physical_scale.to_px(RBC_DIAMETER_UM_MIN)
+    rbc_diameter_px_max = physical_scale.to_px(RBC_DIAMETER_UM_MAX)
 
     _place_rbc_layer(
         image=image,
@@ -150,7 +157,7 @@ def generate_blood_smear(
     # Stain variation (SPEC §7.4)
     image = _apply_gaussian_noise(image=image, rng=rng)
     image = _apply_uneven_staining(image=image, rng=rng)
-    image = _apply_stain_precipitate(image=image, rng=rng, render_scale=render_scale)
+    image = _apply_stain_precipitate(image=image, rng=rng, render_scale=physical_scale)
 
     # Depth of field blur — region-based per SPEC §8.2
     image = apply_depth_of_field_blur(
