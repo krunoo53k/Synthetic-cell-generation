@@ -15,6 +15,12 @@ __all__: list[str] = ["GranulePosition", "GranuleType", "PlacementStrategy", "pl
 # Sparse placement near-nucleus radius in um — per SPEC §5.2
 _SPARSE_NEAR_NUCLEUS_RADIUS_UM: Final[float] = 5.0
 
+# Scattered placement constants — per SPEC §5.1 (LGL azurophilic granules)
+_SCATTERED_MIN_ATTEMPTS: Final[int] = 100
+_SCATTERED_ATTEMPTS_PER_GRANULE: Final[int] = 50
+_LGL_PERIPHERAL_THRESHOLD_FRACTION: Final[float] = 0.6
+_LGL_PERIPHERAL_REJECTION_PROBABILITY: Final[float] = 0.5
+
 
 class GranuleType(Enum):
     """Type of granule for placement and rendering.
@@ -405,30 +411,35 @@ def _place_scattered(
     Keeps sampling until the requested count is placed or a safe attempt
     limit is reached. This ensures LGL azurophilic granules (5-15) appear
     reliably even with the peripheral-skew rejection.
+
+    Only marks candidate pixels as used after they are accepted (past both
+    the duplicate check and the peripheral-skew rejection), so rejected
+    near-centre pixels remain available for later sampling.
     """
-    if len(valid_pixels) == 0 or count == 0:
+    target = min(count, len(valid_pixels))
+    if target == 0:
         return []
 
     # For LGL: skew toward periphery using biological cell radius
     cell_radius_um = CELL_RADIUS_UM[WBCType.LYMPHOCYTE_LARGE]
     max_dist_px = render_scale.to_px(cell_radius_um)
-    peripheral_threshold = max_dist_px * 0.6
+    peripheral_threshold = max_dist_px * _LGL_PERIPHERAL_THRESHOLD_FRACTION
+    max_attempts = max(_SCATTERED_MIN_ATTEMPTS, target * _SCATTERED_ATTEMPTS_PER_GRANULE)
 
     positions: list[GranulePosition] = []
     used: set[tuple[int, int]] = set()
-    max_attempts = max(100, count * 50)
 
     for _ in range(max_attempts):
-        if len(positions) >= count:
+        if len(positions) >= target:
             break
         idx = int(rng.integers(len(valid_pixels)))
         y, x = int(valid_pixels[idx, 0]), int(valid_pixels[idx, 1])
         if (y, x) in used:
             continue
-        used.add((y, x))
         dist = np.sqrt((x - nucleus_centre_px[0]) ** 2 + (y - nucleus_centre_px[1]) ** 2)
-        if dist < peripheral_threshold and rng.random() < 0.5:
+        if dist < peripheral_threshold and rng.random() < _LGL_PERIPHERAL_REJECTION_PROBABILITY:
             continue
+        used.add((y, x))
         positions.append(
             GranulePosition(x=float(x), y=float(y), radius=radius_px, granule_type=granule_type)
         )
