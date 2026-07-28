@@ -24,8 +24,6 @@ _GROUND_GLASS_AMP_MAX: Final[float] = 0.15
 # Per-type noise frequency in "periods per image dimension"
 _GROUND_GLASS_PARAMS: Final[dict[WBCType, float]] = {
     WBCType.MONOCYTE: 0.25,  # 25% of image width = moderate frequency
-    WBCType.LYMPHOCYTE_SMALL: 0.20,
-    WBCType.LYMPHOCYTE_LARGE: 0.20,
 }
 
 
@@ -50,11 +48,14 @@ def apply_ground_glass_texture(
     Returns:
         Image with ground-glass texture applied (RGBA preserved).
     """
+    if wbc_type != WBCType.MONOCYTE:
+        return image
+
     h, w = image.shape[:2]
     result = image.copy()
 
     # Get per-type noise frequency (periods per image dimension)
-    freq_fraction = _GROUND_GLASS_PARAMS.get(wbc_type, 0.25)
+    freq_fraction = _GROUND_GLASS_PARAMS[wbc_type]
 
     # Calculate res (periods of noise along each axis).
     # perlin_numpy requires res to divide shape / lacunarity**(octaves-1).
