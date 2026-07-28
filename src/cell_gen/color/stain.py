@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from cell_gen.config import DEFAULT_RENDER_SCALE
 from cell_gen.types import RGB, RenderScale, UInt8Array
 
 _STAIN_PRECIPITATE_COLOR: RGB = (16, 8, 32)
@@ -67,8 +68,6 @@ def apply_stain_precipitate(
     if count is None:
         count = int(rng.integers(_STAIN_PRECIPITATE_COUNT_MIN, _STAIN_PRECIPITATE_COUNT_MAX + 1))
     if render_scale is None:
-        from cell_gen.config import DEFAULT_RENDER_SCALE
-
         render_scale = DEFAULT_RENDER_SCALE
 
     h, w = image.shape[:2]
