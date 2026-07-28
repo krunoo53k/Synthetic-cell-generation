@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import numpy as np
+import numpy.typing as npt
 import pytest
 
-from cell_gen.shapes.parametric import generate_rbc_boundary, render_rbc
+from cell_gen.color.palette import RBC_BODY, RBC_CENTRAL_PALLOR, RBC_RIM
+from cell_gen.shapes.parametric import generate_rbc_boundary, render_rbc, render_rbc_small
 
 
 def test_generate_rbc_boundary_returns_correct_shape() -> None:
@@ -52,3 +54,53 @@ def test_render_rbc_with_rotation() -> None:
     assert result.dtype == np.uint8
     non_bg = np.sum(result[:, :, 3] > 0)
     assert non_bg > 0
+
+
+def _circle_boundary(radius: float, n_points: int = 120) -> npt.NDArray[np.float64]:
+    theta = np.linspace(0, 2 * np.pi, n_points, endpoint=False)
+    x = radius * np.cos(theta)
+    y = radius * np.sin(theta)
+    return np.column_stack([x, y]).astype(np.float64)
+
+
+def test_render_rbc_central_pallor_is_35_percent_of_radius() -> None:
+    """Central pallor radius should be about 35% of RBC radius."""
+    boundary = _circle_boundary(radius=16.0)
+    result = render_rbc(boundary, image_size=(128, 128))
+
+    cy, cx = 64, 64
+
+    # Centre should be central pallor
+    assert tuple(result[cy, cx, :3]) == RBC_CENTRAL_PALLOR
+
+    # Still inside pallor: 0.35 * 16 = 5.6 px, so 5 px should be pallor
+    assert tuple(result[cy, cx + 5, :3]) == RBC_CENTRAL_PALLOR
+
+    # Outside pallor but inside body: 10 px from centre should be body
+    assert tuple(result[cy, cx + 10, :3]) == RBC_BODY
+
+    # Rim pixels should exist somewhere
+    assert np.any(np.all(result[:, :, :3] == RBC_RIM, axis=-1))
+
+
+def test_render_rbc_small_central_pallor_and_rim() -> None:
+    """render_rbc_small should also use correct pallor and rim rendering."""
+    boundary = _circle_boundary(radius=16.0)
+
+    small, y_min, y_max, x_min, x_max = render_rbc_small(
+        boundary,
+        rotation_angle=0.0,
+        position=(32, 32),
+    )
+
+    cy = (y_max - y_min) // 2
+    cx = (x_max - x_min) // 2
+
+    # Centre should be central pallor
+    assert tuple(small[cy, cx, :3]) == RBC_CENTRAL_PALLOR
+
+    # Outside pallor but inside body
+    assert tuple(small[cy, cx + 10, :3]) == RBC_BODY
+
+    # Rim pixels should exist somewhere
+    assert np.any(np.all(small[:, :, :3] == RBC_RIM, axis=-1))

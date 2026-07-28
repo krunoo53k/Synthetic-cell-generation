@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Final
+
 import numpy as np
 import numpy.typing as npt
 from skimage import draw  # type: ignore[reportUnknownVariableType]
@@ -13,6 +15,11 @@ from cell_gen.config import (
 )
 from cell_gen.shapes.noise import generate_perlin_noise
 from cell_gen.types import WBCType
+
+# SPEC §7.1: central pallor is ~35% of RBC diameter.
+# Therefore pallor radius is ~35% of RBC radius.
+_RBC_CENTRAL_PALLOR_RADIUS_FRACTION: Final[float] = 0.35
+_RBC_RIM_WIDTH_PX: Final[int] = 1
 
 __all__: list[str] = [
     "compute_radius_px",
@@ -126,6 +133,21 @@ def generate_rbc_boundary(
     return np.column_stack([x, y]).astype(np.float64)
 
 
+def _estimate_radius_px(boundary: npt.NDArray[np.float64]) -> float:
+    """Estimate the mean radius of a closed boundary polygon.
+
+    Args:
+        boundary: (N, 2) array of (x, y) boundary coordinates.
+
+    Returns:
+        Mean distance from the boundary centroid to the boundary points.
+    """
+    cx = float(np.mean(boundary[:, 0]))
+    cy = float(np.mean(boundary[:, 1]))
+    distances = np.sqrt((boundary[:, 0] - cx) ** 2 + (boundary[:, 1] - cy) ** 2)
+    return float(np.mean(distances))
+
+
 def render_rbc(
     boundary: npt.NDArray[np.float64],
     image_size: tuple[int, int],
@@ -145,6 +167,8 @@ def render_rbc(
         (H, W, 4) uint8 RGBA image with the RBC composited onto
         an opaque BACKGROUND canvas.
     """
+    from scipy.ndimage import binary_dilation  # type: ignore[import-untyped]
+
     from cell_gen.color.palette import BACKGROUND, RBC_BODY, RBC_CENTRAL_PALLOR, RBC_RIM
 
     h, w = image_size
@@ -170,19 +194,20 @@ def render_rbc(
     canvas[rr, cc, :3] = RBC_BODY
     canvas[rr, cc, 3] = 255
 
-    # Draw central pallor (~35% of diameter)
-    pallor_radius = int(boundary[:, 0].std() * 0.35 * 2)
-    if pallor_radius > 0:
-        prr, pcc = draw.disk((int(cy), int(cx)), pallor_radius, shape=(h, w))  # type: ignore[reportUnknownMemberType]
-        canvas[prr, pcc, :3] = RBC_CENTRAL_PALLOR
-        canvas[prr, pcc, 3] = 255
+    # Draw central pallor (~35% of RBC radius)
+    radius_px = _estimate_radius_px(boundary)
+    pallor_radius = max(1, round(radius_px * _RBC_CENTRAL_PALLOR_RADIUS_FRACTION))
+    prr, pcc = draw.disk((int(cy), int(cx)), pallor_radius, shape=(h, w))  # type: ignore[reportUnknownMemberType]
+    canvas[prr, pcc, :3] = RBC_CENTRAL_PALLOR
+    canvas[prr, pcc, 3] = 255
 
     # Draw rim (outer ring) — dilate boundary by 1 px, subtract original
-    from scipy.ndimage import binary_dilation  # type: ignore[import-not-found]
-
     body_mask = np.zeros((h, w), dtype=np.bool_)
     body_mask[rr, cc] = True
-    dilated = np.asarray(binary_dilation(body_mask, iterations=1), dtype=np.bool_)
+    dilated = np.asarray(
+        binary_dilation(body_mask, iterations=_RBC_RIM_WIDTH_PX),
+        dtype=np.bool_,
+    )
     rim_mask = dilated & ~body_mask
     canvas[rim_mask, :3] = RBC_RIM
     canvas[rim_mask, 3] = 255
@@ -209,6 +234,8 @@ def render_rbc_small(
         Tuple of (small RGBA image, y_min, y_max, x_min, x_max) bounding box
         in full-image coordinates.
     """
+    from scipy.ndimage import binary_dilation  # type: ignore[import-untyped]
+
     from cell_gen.color.palette import RBC_BODY, RBC_CENTRAL_PALLOR, RBC_RIM
 
     # Apply rotation
@@ -254,25 +281,29 @@ def render_rbc_small(
     small[rr, cc, :3] = RBC_BODY
     small[rr, cc, 3] = 255
 
-    # Draw central pallor
-    pallor_radius = int(boundary[:, 0].std() * 0.35 * 2)
-    if pallor_radius > 0:
-        prr, pcc = draw.disk((int(bh / 2), int(bw / 2)), pallor_radius, shape=(bh, bw))  # type: ignore[reportUnknownMemberType]
-        small[prr, pcc, :3] = RBC_CENTRAL_PALLOR
-        small[prr, pcc, 3] = 255
+    # Build body mask for pallor clipping and rim computation
+    body_mask = np.zeros((bh, bw), dtype=np.bool_)
+    body_mask[rr, cc] = True
 
-    # Draw rim: use disk with outer/inner radius to create annular ring
-    outer_r = int(boundary[:, 0].std() * 1.0) + 1
-    inner_r = int(boundary[:, 0].std() * 0.85)
-    if inner_r > 0:
-        # Draw outer disk
-        orr, occ = draw.disk((int(bh / 2), int(bw / 2)), outer_r, shape=(bh, bw))  # type: ignore[reportUnknownMemberType]
-        # Draw inner disk (hole)
-        irl, icl = draw.disk((int(bh / 2), int(bw / 2)), inner_r, shape=(bh, bw))  # type: ignore[reportUnknownMemberType]
-        rim_mask = np.zeros((bh, bw), dtype=np.bool_)
-        rim_mask[orr, occ] = True
-        rim_mask[irl, icl] = False
-        small[rim_mask, :3] = RBC_RIM
-        small[rim_mask, 3] = 255
+    # Draw central pallor (~35% of RBC radius)
+    radius_px = _estimate_radius_px(shifted)
+    pallor_radius = max(1, round(radius_px * _RBC_CENTRAL_PALLOR_RADIUS_FRACTION))
+    pcx = float(shifted[:, 0].mean())
+    pcy = float(shifted[:, 1].mean())
+    prr, pcc = draw.disk((int(pcy), int(pcx)), pallor_radius, shape=(bh, bw))  # type: ignore[reportUnknownMemberType]
+    pallor_mask = np.zeros((bh, bw), dtype=np.bool_)
+    pallor_mask[prr, pcc] = True
+    pallor_mask &= body_mask
+    small[pallor_mask, :3] = RBC_CENTRAL_PALLOR
+    small[pallor_mask, 3] = 255
+
+    # Draw rim (outer ring) — dilate body mask by 1 px, subtract original
+    dilated = np.asarray(
+        binary_dilation(body_mask, iterations=_RBC_RIM_WIDTH_PX),
+        dtype=np.bool_,
+    )
+    rim_mask = dilated & ~body_mask
+    small[rim_mask, :3] = RBC_RIM
+    small[rim_mask, 3] = 255
 
     return small, y_min, y_max, x_min, x_max
