@@ -369,3 +369,119 @@ class TestGranuleRenderingEffects:
         result1 = render_granules(image1, [granule], WBCType.NEUTROPHIL, rng1)
         result2 = render_granules(image2, [granule], WBCType.NEUTROPHIL, rng2)
         assert np.array_equal(result1, result2), "Rendering is not deterministic with same seed"
+
+
+# ====================================================================
+# Regression Tests for Poisson Disc Sampling (fix #30)
+# ====================================================================
+
+
+class TestPoissonDiscSamplingRegression:
+    """Regression tests for Poisson disc sampling active-list bookkeeping fix.
+
+    These tests verify the fix for issue #30 where the active list mixed
+    indices into valid_pixels with indices into all_positions.
+    """
+
+    def test_poisson_sampling_does_not_crash_when_count_exceeds_valid_pixels(self) -> None:
+        """Poisson sampling should not crash when count exceeds valid pixel count.
+
+        Regression test for issue #30: the old code mixed valid_pixels indices
+        with all_positions indices in the active list, causing out-of-bounds
+        access when count was much larger than valid pixels.
+        """
+        from cell_gen.granules.placement import (  # type: ignore[import-not-found,unused-ignore]
+            GranuleType,
+            _poisson_disc_sampling,
+        )
+
+        placement_mask = np.ones((16, 16), dtype=np.bool_)
+        valid_pixels = np.argwhere(placement_mask)
+
+        rng = np.random.default_rng(123)
+
+        positions = _poisson_disc_sampling(
+            valid_pixels=valid_pixels,
+            count=300,
+            min_radius=1.0,
+            placement_mask=placement_mask,
+            granule_type=GranuleType.SECONDARY,
+            rng=rng,
+        )
+
+        assert len(positions) > 0
+        assert len(positions) <= 300
+
+        for pos in positions:
+            assert 0 <= pos.x < 16
+            assert 0 <= pos.y < 16
+
+    def test_poisson_sampling_respects_minimum_distance(self) -> None:
+        """Placed points should respect the minimum distance constraint."""
+        from cell_gen.granules.placement import (  # type: ignore[import-not-found,unused-ignore]
+            GranuleType,
+            _poisson_disc_sampling,
+        )
+
+        placement_mask = np.ones((64, 64), dtype=np.bool_)
+        valid_pixels = np.argwhere(placement_mask)
+        min_radius = 4.0
+
+        rng = np.random.default_rng(42)
+
+        positions = _poisson_disc_sampling(
+            valid_pixels=valid_pixels,
+            count=80,
+            min_radius=min_radius,
+            placement_mask=placement_mask,
+            granule_type=GranuleType.SECONDARY,
+            rng=rng,
+        )
+
+        assert len(positions) > 1
+
+        coords = np.array([(p.y, p.x) for p in positions], dtype=np.float64)
+
+        for i in range(len(coords)):
+            for j in range(i + 1, len(coords)):
+                dist = float(np.sqrt(np.sum((coords[i] - coords[j]) ** 2)))
+                assert dist >= min_radius - 1e-6
+
+    def test_poisson_sampling_is_deterministic(self) -> None:
+        """Same seed should produce identical positions every time."""
+        from cell_gen.granules.placement import (  # type: ignore[import-not-found,unused-ignore]
+            GranuleType,
+            _poisson_disc_sampling,
+        )
+
+        placement_mask = np.ones((64, 64), dtype=np.bool_)
+        valid_pixels = np.argwhere(placement_mask)
+
+        rng_a = np.random.default_rng(99)
+        rng_b = np.random.default_rng(99)
+
+        positions_a = _poisson_disc_sampling(
+            valid_pixels=valid_pixels,
+            count=50,
+            min_radius=3.0,
+            placement_mask=placement_mask,
+            granule_type=GranuleType.SECONDARY,
+            rng=rng_a,
+        )
+
+        positions_b = _poisson_disc_sampling(
+            valid_pixels=valid_pixels,
+            count=50,
+            min_radius=3.0,
+            placement_mask=placement_mask,
+            granule_type=GranuleType.SECONDARY,
+            rng=rng_b,
+        )
+
+        assert len(positions_a) == len(positions_b)
+
+        for a, b in zip(positions_a, positions_b, strict=True):
+            assert a.x == b.x
+            assert a.y == b.y
+            assert a.radius == b.radius
+            assert a.granule_type == b.granule_type
