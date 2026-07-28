@@ -184,8 +184,6 @@ class TestVacuoleCount:
 
     def test_neutrophil_rare_vacuoles_0_to_2(self) -> None:
         """Neutrophil vacuole count in [0, 2] across 10 seeds."""
-        from cell_gen.config import DEFAULT_RENDER_SCALE
-
         cell_mask, nucleus_mask = _make_mask()
 
         for seed in range(10):

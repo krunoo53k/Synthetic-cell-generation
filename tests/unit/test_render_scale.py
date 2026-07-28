@@ -37,7 +37,7 @@ def test_render_scale_is_frozen() -> None:
     """RenderScale is a frozen dataclass — attributes cannot be mutated."""
     scale = RenderScale(um_per_px=0.25)
     with pytest.raises(AttributeError):
-        scale.um_per_px = 0.5  # type: ignore[misc]
+        scale.um_per_px = 0.5  # type: ignore[misc]  # frozen dataclass rejects assignment
 
 
 def test_render_scale_equality() -> None:
