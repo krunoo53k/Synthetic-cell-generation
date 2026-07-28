@@ -7,6 +7,7 @@ import pytest
 from cell_gen.composition.single_cell import generate_single_cell
 from cell_gen.config import (
     DEFAULT_RENDER_SCALE,
+    TARGET_CELL_CANVAS_FILL,
     WBC_DIAMETER_UM,
     single_cell_render_scale,
 )
@@ -30,7 +31,7 @@ def _make_lymphocyte_masks(
 
 def test_single_cell_render_scale_computes_expected_effective_scale() -> None:
     """single_cell_render_scale derives um/px from biological diameter / displayed diameter."""
-    expected_um_per_px = WBC_DIAMETER_UM[WBCType.NEUTROPHIL] / (512 * 0.40)
+    expected_um_per_px = WBC_DIAMETER_UM[WBCType.NEUTROPHIL] / (512 * TARGET_CELL_CANVAS_FILL)
     actual = single_cell_render_scale(WBCType.NEUTROPHIL, (512, 512)).um_per_px
     assert actual == pytest.approx(expected_um_per_px)
 
