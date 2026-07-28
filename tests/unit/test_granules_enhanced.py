@@ -210,14 +210,22 @@ class TestGranuleRenderingEffects:
     """Tests for render_granules — visual effects per granule type."""
 
     def test_eosinophil_has_highlight_pixels(self) -> None:
-        """Eosinophil granule should have bright pixels in the upper-left quadrant."""
+        """Eosinophil granule should have a bright highlight pixel in the upper-left.
+
+        Per SPEC §5.3, the highlight is a white/light dot at ~10 o'clock,
+        about 30% of granule diameter, opacity ~0.45. The upper-left region
+        should be brighter than the lower-right due to the highlight.
+        """
         rng = np.random.default_rng(42)
         image = _make_single_granule_image(radius=3, granule_type=GranuleType.EOSINOPHIL, rng=rng)
         cx, cy = 32, 32
-        hl_r = 2  # radius * 0.5
-        upper_left = image[cy - hl_r : cy + 1, cx - hl_r : cx + 1]
-        base_brightness = upper_left.mean()
-        assert base_brightness > 128, f"Highlight not bright enough: {base_brightness:.1f}"
+        upper_left = image[cy - 2 : cy + 1, cx - 2 : cx + 1, :3].astype(np.float64)
+        lower_right = image[cy + 1 : cy + 3, cx + 1 : cx + 3, :3].astype(np.float64)
+        ul_mean = upper_left.mean()
+        lr_mean = lower_right.mean() if lower_right.size > 0 else 0.0
+        assert ul_mean > lr_mean, (
+            f"Highlight not making upper-left brighter: UL={ul_mean:.1f}, LR={lr_mean:.1f}"
+        )
 
     def test_eosinophil_has_glow_wider_than_circle(self) -> None:
         """Eosinophil glow should extend beyond the granule circle radius."""
@@ -293,16 +301,15 @@ class TestGranuleRenderingEffects:
     def test_highlight_only_upper_left(self) -> None:
         """Highlight should only appear in the upper-left quadrant, not lower-right."""
         rng = np.random.default_rng(42)
-        image = _make_single_granule_image(radius=3, granule_type=GranuleType.PRIMARY, rng=rng)
+        image = _make_single_granule_image(radius=3, granule_type=GranuleType.EOSINOPHIL, rng=rng)
         cx, cy = 32, 32
-        hl_r = 2
-        # Upper-left quadrant
-        upper_left = image[cy - hl_r : cy + 1, cx - hl_r : cx + 1, :3].astype(np.float64)
-        # Lower-right quadrant
-        lower_right = image[cy + 1 : cy + hl_r + 1, cx + 1 : cx + hl_r + 1, :3].astype(np.float64)
+        # Upper-left quadrant of the granule
+        upper_left = image[cy - 2 : cy + 1, cx - 2 : cx + 1, :3].astype(np.float64)
+        # Lower-right quadrant of the granule
+        lower_right = image[cy + 1 : cy + 3, cx + 1 : cx + 3, :3].astype(np.float64)
         ul_mean = upper_left.mean() if upper_left.size > 0 else 0.0
         lr_mean = lower_right.mean() if lower_right.size > 0 else 0.0
-        assert ul_mean >= lr_mean, (
+        assert ul_mean > lr_mean, (
             f"Highlight not confined to upper-left: UL={ul_mean:.1f}, LR={lr_mean:.1f}"
         )
 
@@ -369,6 +376,43 @@ class TestGranuleRenderingEffects:
         result1 = render_granules(image1, [granule], WBCType.NEUTROPHIL, rng1)
         result2 = render_granules(image2, [granule], WBCType.NEUTROPHIL, rng2)
         assert np.array_equal(result1, result2), "Rendering is not deterministic with same seed"
+
+    def test_highlight_works_for_small_radius(self) -> None:
+        """Highlight should render correctly for small granule radii (2 and 3).
+
+        The highlight uses hl_radius = max(1, int(radius * 0.3)) and
+        offset = max(1, int(radius * 0.4)), so even at radius=2 the
+        highlight disk has at least 1 pixel.
+        """
+        for radius in (2, 3):
+            rng = np.random.default_rng(42)
+            image = _make_single_granule_image(
+                radius=radius, granule_type=GranuleType.EOSINOPHIL, rng=rng
+            )
+            cx, cy = 32, 32
+            upper_left = image[cy - 1 : cy + 1, cx - 1 : cx + 1, :3].astype(np.float64)
+            lower_right = image[cy + 1 : cy + 3, cx + 1 : cx + 3, :3].astype(np.float64)
+            ul_mean = upper_left.mean() if upper_left.size > 0 else 0.0
+            lr_mean = lower_right.mean() if lower_right.size > 0 else 0.0
+            assert ul_mean > lr_mean, (
+                f"Highlight not visible for radius={radius}: UL={ul_mean:.1f}, LR={lr_mean:.1f}"
+            )
+
+    def test_highlight_visible_on_grey_background(self) -> None:
+        """Highlight should be clearly visible on a neutral grey (128) background.
+
+        The highlight blends white (255) at 0.45 opacity with the grey
+        background (128), producing pixels around 185 — well above the
+        background level.
+        """
+        rng = np.random.default_rng(42)
+        image = _make_single_granule_image(radius=3, granule_type=GranuleType.EOSINOPHIL, rng=rng)
+        cx, cy = 32, 32
+        # Check that at least some pixels in the upper-left are significantly
+        # brighter than the grey background (128).
+        upper_left = image[cy - 2 : cy + 1, cx - 2 : cx + 1, :3].astype(np.float64)
+        bright_pixels = np.sum(upper_left > 140)
+        assert bright_pixels > 0, "No bright highlight pixels found on grey background"
 
 
 # ====================================================================

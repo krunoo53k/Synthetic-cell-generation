@@ -258,10 +258,11 @@ def _render_highlight(
     pos: GranulePosition,
     radius: int,
 ) -> None:
-    """Render a bright highlight on the upper-left portion of a granule.
+    """Render a bright refractile highlight on the upper-left of a granule.
 
-    Uses a vectorized quarter-disk mask in the upper-left quadrant.
-    Brightens pixels by 25% with 40% blend weight.
+    Per SPEC section 5.3, refractile granules have a white/light highlight at
+    approximately the 10 o'clock position, about 30% of granule diameter,
+    with opacity 0.3-0.5.
 
     Args:
         image: RGBA image array to render onto.
@@ -269,41 +270,41 @@ def _render_highlight(
         radius: Granule radius in pixels.
     """
     cx, cy = int(pos.x), int(pos.y)
-    hl_r = int(radius * 0.5)
 
-    # Bounding box for the upper-left quadrant
-    y_min = max(0, cy - hl_r)
-    y_max = min(image.shape[0], cy + 1)
-    x_min = max(0, cx - hl_r)
-    x_max = min(image.shape[1], cx + 1)
-    hh = y_max - y_min
-    wh = x_max - x_min
-    if hh <= 0 or wh <= 0:
+    if radius <= 0:
         return
 
-    # Local coordinates within the bounding box
-    local_y, local_x = np.ogrid[:hh, :wh]
+    # Highlight diameter should be about 30% of granule diameter,
+    # so highlight radius is about 30% of granule radius.
+    hl_radius = max(1, int(radius * 0.3))
 
-    # Upper-left corner mask (dy < 1 and dx < 1 in local coords)
-    quadrant_mask = (local_y < 1) & (local_x < 1)
+    # Place the highlight toward the upper-left / 10 o'clock position.
+    offset = max(1, int(radius * 0.4))
+    hx = cx - offset
+    hy = cy - offset
 
-    # Disk mask centered at granule centre, filtered to bounding box
-    rr, cc = draw.disk((cy, cx), hl_r, shape=image.shape[:2])  # pyright: ignore[reportUnknownMemberType]
-    in_box = (rr >= y_min) & (rr < y_max) & (cc >= x_min) & (cc < x_max)
-    rr, cc = rr[in_box], cc[in_box]
+    rr, cc = draw.disk((hy, hx), hl_radius, shape=image.shape[:2])  # type: ignore[reportUnknownMemberType]
 
-    # Map to local coordinates and apply quadrant mask
-    ly = rr - y_min
-    lx = cc - x_min
-    hl_pixels = quadrant_mask[ly, lx]
-    rr, cc = rr[hl_pixels], cc[hl_pixels]
+    if len(rr) == 0:
+        return
+
+    # Keep the highlight on the upper-left portion of the granule.
+    dy = rr.astype(np.float64) - cy
+    dx = cc.astype(np.float64) - cx
+    valid = (dx <= 0) & (dy <= 0) & ((dx * dx + dy * dy) <= (radius * radius))
+
+    rr = rr[valid]
+    cc = cc[valid]
+
+    if len(rr) == 0:
+        return
 
     current = image[rr, cc, :3].astype(np.float64)
-    bright = np.clip(current * 1.25, 0, 255)
-    highlight_a = 0.4
-    image[rr, cc, :3] = np.round(current * (1.0 - highlight_a) + bright * highlight_a).astype(
-        np.uint8
-    )
+    white = np.full_like(current, 255.0)
+    opacity = 0.45
+
+    blended = current * (1.0 - opacity) + white * opacity
+    image[rr, cc, :3] = np.clip(np.round(blended), 0, 255).astype(np.uint8)
 
 
 def _render_glow(
