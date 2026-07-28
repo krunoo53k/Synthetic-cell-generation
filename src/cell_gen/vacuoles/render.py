@@ -8,7 +8,7 @@ import numpy.typing as npt
 from skimage import draw  # type: ignore[reportUnknownVariableType]
 
 from cell_gen.color.palette import CELL_PALETTE
-from cell_gen.config import VACUOLE_COUNT, VACUOLE_RADIUS_UM
+from cell_gen.config import DEFAULT_RENDER_SCALE, VACUOLE_COUNT, VACUOLE_RADIUS_UM
 from cell_gen.types import RGB, BoolArray, RenderScale, WBCType
 
 __all__: list[str] = ["Vacuole", "generate_vacuoles", "render_vacuoles"]
@@ -38,8 +38,8 @@ def generate_vacuoles(
     cytoplasm_mask: BoolArray,
     nucleus_mask: BoolArray,
     wbc_type: WBCType,
-    render_scale: RenderScale,
-    rng: np.random.Generator,
+    render_scale: RenderScale | None = None,
+    rng: np.random.Generator | None = None,
 ) -> list[Vacuole]:
     """Generate vacuole specifications within the cytoplasm.
 
@@ -59,6 +59,12 @@ def generate_vacuoles(
         A list of Vacuole dataclasses with pixel coordinates, radii,
         and aspect ratios.
     """
+    if render_scale is None:
+        render_scale = DEFAULT_RENDER_SCALE
+
+    if rng is None:
+        rng = np.random.default_rng(42)
+
     vacuole_range = VACUOLE_COUNT.get(wbc_type, (0, 0))
     if vacuole_range[1] == 0:
         return []

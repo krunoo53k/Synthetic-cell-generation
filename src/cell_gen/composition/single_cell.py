@@ -13,6 +13,7 @@ from cell_gen.color.stain import (
 )
 from cell_gen.config import (
     CELL_SIZE_CV,
+    DEFAULT_RENDER_SCALE,
     NEUTROPHIL_FILAMENT_WIDTH_UM_MAX,
     NEUTROPHIL_FILAMENT_WIDTH_UM_MIN,
     TARGET_CELL_CANVAS_FILL,
@@ -68,8 +69,6 @@ def generate_single_cell(
         rng = np.random.default_rng(42)
 
     if render_scale is None:
-        from cell_gen.config import DEFAULT_RENDER_SCALE
-
         render_scale = DEFAULT_RENDER_SCALE
 
     h, w = image_size
@@ -132,7 +131,7 @@ def generate_single_cell(
                 NEUTROPHIL_FILAMENT_WIDTH_UM_MIN + NEUTROPHIL_FILAMENT_WIDTH_UM_MAX
             ) / 2
 
-        filament_width_px = filament_width_um / render_scale.um_per_px
+        filament_width_px = render_scale.to_px(filament_width_um)
         # Compute actual lobe centres (mean of boundary) in canvas coords
         lobe_centres = [
             (float(lobe[:, 0].mean()) + center_x, float(lobe[:, 1].mean()) + center_y)

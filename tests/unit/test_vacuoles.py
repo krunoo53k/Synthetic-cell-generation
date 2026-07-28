@@ -4,6 +4,7 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 
+from cell_gen.config import DEFAULT_RENDER_SCALE
 from cell_gen.types import WBCType
 from cell_gen.vacuoles.render import Vacuole, generate_vacuoles, render_vacuoles
 
@@ -26,68 +27,80 @@ class TestGenerateVacuoles:
 
     def test_returns_empty_for_zero_count(self) -> None:
         """Basophil should return empty (0 vacuoles per config)."""
-        from cell_gen.config import DEFAULT_RENDER_SCALE
-
         cell_mask, nucleus_mask = _make_mask()
         rng = np.random.default_rng(0)
         result = generate_vacuoles(
-            cell_mask, nucleus_mask, WBCType.BASOPHIL, DEFAULT_RENDER_SCALE, rng
+            cytoplasm_mask=cell_mask,
+            nucleus_mask=nucleus_mask,
+            wbc_type=WBCType.BASOPHIL,
+            render_scale=DEFAULT_RENDER_SCALE,
+            rng=rng,
         )
         assert result == []
 
     def test_returns_correct_count_for_monocyte(self) -> None:
         """Monocyte should produce 3-15 vacuoles per SPEC §6."""
-        from cell_gen.config import DEFAULT_RENDER_SCALE
-
         cell_mask, nucleus_mask = _make_mask()
         for seed in range(10):
             rng = np.random.default_rng(seed)
             result = generate_vacuoles(
-                cell_mask, nucleus_mask, WBCType.MONOCYTE, DEFAULT_RENDER_SCALE, rng
+                cytoplasm_mask=cell_mask,
+                nucleus_mask=nucleus_mask,
+                wbc_type=WBCType.MONOCYTE,
+                render_scale=DEFAULT_RENDER_SCALE,
+                rng=rng,
             )
             assert 3 <= len(result) <= 15
 
     def test_returns_correct_count_for_large_lymphocyte(self) -> None:
         """Large lymphocyte should produce 0-1 vacuole per config."""
-        from cell_gen.config import DEFAULT_RENDER_SCALE
-
         cell_mask, nucleus_mask = _make_mask()
         for seed in range(10):
             rng = np.random.default_rng(seed)
             result = generate_vacuoles(
-                cell_mask,
-                nucleus_mask,
-                WBCType.LYMPHOCYTE_LARGE,
-                DEFAULT_RENDER_SCALE,
-                rng,
+                cytoplasm_mask=cell_mask,
+                nucleus_mask=nucleus_mask,
+                wbc_type=WBCType.LYMPHOCYTE_LARGE,
+                render_scale=DEFAULT_RENDER_SCALE,
+                rng=rng,
             )
             assert 0 <= len(result) <= 1
 
     def test_returns_empty_for_non_vacuole_cell_type(self) -> None:
         """Eosinophil and basophil should produce no vacuoles."""
-        from cell_gen.config import DEFAULT_RENDER_SCALE
-
         cell_mask, nucleus_mask = _make_mask()
         rng = np.random.default_rng(42)
         assert (
             generate_vacuoles(
-                cell_mask, nucleus_mask, WBCType.EOSINOPHIL, DEFAULT_RENDER_SCALE, rng
+                cytoplasm_mask=cell_mask,
+                nucleus_mask=nucleus_mask,
+                wbc_type=WBCType.EOSINOPHIL,
+                render_scale=DEFAULT_RENDER_SCALE,
+                rng=rng,
             )
             == []
         )
         assert (
-            generate_vacuoles(cell_mask, nucleus_mask, WBCType.BASOPHIL, DEFAULT_RENDER_SCALE, rng)
+            generate_vacuoles(
+                cytoplasm_mask=cell_mask,
+                nucleus_mask=nucleus_mask,
+                wbc_type=WBCType.BASOPHIL,
+                render_scale=DEFAULT_RENDER_SCALE,
+                rng=rng,
+            )
             == []
         )
 
     def test_vacuole_positions_within_cytoplasm(self) -> None:
         """All vacuole centres must lie within cytoplasm (cell minus nucleus)."""
-        from cell_gen.config import DEFAULT_RENDER_SCALE
-
         cell_mask, nucleus_mask = _make_mask()
         rng = np.random.default_rng(42)
         vacuoles = generate_vacuoles(
-            cell_mask, nucleus_mask, WBCType.MONOCYTE, DEFAULT_RENDER_SCALE, rng
+            cytoplasm_mask=cell_mask,
+            nucleus_mask=nucleus_mask,
+            wbc_type=WBCType.MONOCYTE,
+            render_scale=DEFAULT_RENDER_SCALE,
+            rng=rng,
         )
         for v in vacuoles:
             assert cell_mask[int(v.y), int(v.x)], "Vacuole outside cell boundary"
@@ -95,8 +108,6 @@ class TestGenerateVacuoles:
 
     def test_periphery_bias(self) -> None:
         """60% of vacuoles should be in the outer third of the cytoplasm."""
-        from cell_gen.config import DEFAULT_RENDER_SCALE
-
         cell_mask, nucleus_mask = _make_mask()
         cy, cx = cell_mask.shape[0] // 2, cell_mask.shape[1] // 2
         max_dist = float(np.sqrt((100) ** 2))
@@ -104,7 +115,11 @@ class TestGenerateVacuoles:
 
         rng = np.random.default_rng(42)
         vacuoles = generate_vacuoles(
-            cell_mask, nucleus_mask, WBCType.MONOCYTE, DEFAULT_RENDER_SCALE, rng
+            cytoplasm_mask=cell_mask,
+            nucleus_mask=nucleus_mask,
+            wbc_type=WBCType.MONOCYTE,
+            render_scale=DEFAULT_RENDER_SCALE,
+            rng=rng,
         )
 
         periphery_count = 0
@@ -118,40 +133,50 @@ class TestGenerateVacuoles:
 
     def test_vacuole_radius_in_range(self) -> None:
         """Vacuole radii within spec range: 1-8 um diameter -> 2-16 px."""
-        from cell_gen.config import DEFAULT_RENDER_SCALE
-
         cell_mask, nucleus_mask = _make_mask()
         rng = np.random.default_rng(42)
         vacuoles = generate_vacuoles(
-            cell_mask, nucleus_mask, WBCType.MONOCYTE, DEFAULT_RENDER_SCALE, rng
+            cytoplasm_mask=cell_mask,
+            nucleus_mask=nucleus_mask,
+            wbc_type=WBCType.MONOCYTE,
+            render_scale=DEFAULT_RENDER_SCALE,
+            rng=rng,
         )
         for v in vacuoles:
             assert 2.0 <= v.radius <= 16.0, f"Radius {v.radius} out of [2, 16] px range"
 
     def test_vacuole_aspect_ratio_in_range(self) -> None:
         """Aspect ratios should be in [0.8, 1.2]."""
-        from cell_gen.config import DEFAULT_RENDER_SCALE
-
         cell_mask, nucleus_mask = _make_mask()
         rng = np.random.default_rng(42)
         vacuoles = generate_vacuoles(
-            cell_mask, nucleus_mask, WBCType.MONOCYTE, DEFAULT_RENDER_SCALE, rng
+            cytoplasm_mask=cell_mask,
+            nucleus_mask=nucleus_mask,
+            wbc_type=WBCType.MONOCYTE,
+            render_scale=DEFAULT_RENDER_SCALE,
+            rng=rng,
         )
         for v in vacuoles:
             assert 0.8 <= v.aspect <= 1.2, f"Aspect ratio {v.aspect} out of range [0.8, 1.2]"
 
     def test_deterministic_with_same_seed(self) -> None:
         """Same seed should produce identical vacuole positions."""
-        from cell_gen.config import DEFAULT_RENDER_SCALE
-
         cell_mask, nucleus_mask = _make_mask()
         rng1 = np.random.default_rng(123)
         rng2 = np.random.default_rng(123)
         v1 = generate_vacuoles(
-            cell_mask, nucleus_mask, WBCType.MONOCYTE, DEFAULT_RENDER_SCALE, rng1
+            cytoplasm_mask=cell_mask,
+            nucleus_mask=nucleus_mask,
+            wbc_type=WBCType.MONOCYTE,
+            render_scale=DEFAULT_RENDER_SCALE,
+            rng=rng1,
         )
         v2 = generate_vacuoles(
-            cell_mask, nucleus_mask, WBCType.MONOCYTE, DEFAULT_RENDER_SCALE, rng2
+            cytoplasm_mask=cell_mask,
+            nucleus_mask=nucleus_mask,
+            wbc_type=WBCType.MONOCYTE,
+            render_scale=DEFAULT_RENDER_SCALE,
+            rng=rng2,
         )
         assert len(v1) == len(v2)
         for a, b in zip(v1, v2, strict=True):
@@ -162,13 +187,17 @@ class TestGenerateVacuoles:
 
     def test_no_vacuoles_when_cytoplasm_empty(self) -> None:
         """Empty cytoplasm mask should return empty list."""
-        from cell_gen.config import DEFAULT_RENDER_SCALE
-
         cell_mask = np.zeros((512, 512), dtype=np.bool_)
         nucleus_mask = np.zeros((512, 512), dtype=np.bool_)
         rng = np.random.default_rng(42)
         assert (
-            generate_vacuoles(cell_mask, nucleus_mask, WBCType.MONOCYTE, DEFAULT_RENDER_SCALE, rng)
+            generate_vacuoles(
+                cytoplasm_mask=cell_mask,
+                nucleus_mask=nucleus_mask,
+                wbc_type=WBCType.MONOCYTE,
+                render_scale=DEFAULT_RENDER_SCALE,
+                rng=rng,
+            )
             == []
         )
 

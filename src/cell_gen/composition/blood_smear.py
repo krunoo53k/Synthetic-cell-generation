@@ -6,6 +6,19 @@ from skimage import draw, transform  # type: ignore[reportUnknownVariableType]
 
 from cell_gen.color.palette import BACKGROUND
 from cell_gen.composition.single_cell import generate_single_cell
+from cell_gen.config import (
+    BLOOD_SMEAR_CANVAS_SIZE,
+    BLOOD_SMEAR_RBC_COUNT_MAX,
+    BLOOD_SMEAR_RBC_COUNT_MIN,
+    BLOOD_SMEAR_WBC_COUNT_MAX,
+    BLOOD_SMEAR_WBC_COUNT_MIN,
+    CELL_ROTATION_RANGE_DEG,
+    DEFAULT_RENDER_SCALE,
+    MAX_CELL_OVERLAP_FRACTION,
+    RBC_DIAMETER_UM_MAX,
+    RBC_DIAMETER_UM_MIN,
+    WBC_DIAMETER_UM,
+)
 from cell_gen.microscopy.artifacts import apply_artifacts
 from cell_gen.microscopy.depth_of_field import apply_depth_of_field_blur
 from cell_gen.microscopy.illumination import apply_illumination
@@ -39,21 +52,6 @@ def generate_blood_smear(
     Returns:
         RGBA image array (uint8, shape=(height, width, 4)).
     """
-    from cell_gen.config import (
-        BLOOD_SMEAR_CANVAS_SIZE,
-        BLOOD_SMEAR_RBC_COUNT_MAX,
-        BLOOD_SMEAR_RBC_COUNT_MIN,
-        BLOOD_SMEAR_WBC_COUNT_MAX,
-        BLOOD_SMEAR_WBC_COUNT_MIN,
-        CELL_ROTATION_RANGE_DEG,
-        DEFAULT_RENDER_SCALE,
-        MAX_CELL_OVERLAP_FRACTION,
-        RBC_DIAMETER_UM_MAX,
-        RBC_DIAMETER_UM_MIN,
-        WBC_DIAMETER_UM,
-    )
-    from cell_gen.types import WBCType
-
     if rng is None:
         rng = np.random.default_rng(42)
 
@@ -145,8 +143,8 @@ def generate_blood_smear(
     cytoplasm_mask = combined_cytoplasm_mask & ~combined_nucleus_mask
 
     # Stain variation (SPEC §7.4)
-    image = _apply_gaussian_noise(image=image, rng=rng, render_scale=render_scale)
-    image = _apply_uneven_staining(image=image, rng=rng, render_scale=render_scale)
+    image = _apply_gaussian_noise(image=image, rng=rng)
+    image = _apply_uneven_staining(image=image, rng=rng)
     image = _apply_stain_precipitate(image=image, rng=rng, render_scale=render_scale)
 
     # Depth of field blur — region-based per SPEC §8.2
@@ -465,7 +463,6 @@ def _rotate_image(
 def _apply_gaussian_noise(
     image: UInt8Array,
     rng: np.random.Generator,
-    render_scale: RenderScale,
 ) -> UInt8Array:
     """Apply stain colour noise for blood smear compositing."""
     from cell_gen.color.stain import apply_gaussian_noise as _ao
@@ -476,7 +473,6 @@ def _apply_gaussian_noise(
 def _apply_uneven_staining(
     image: UInt8Array,
     rng: np.random.Generator,
-    render_scale: RenderScale,
 ) -> UInt8Array:
     """Apply uneven staining for blood smear compositing."""
     from cell_gen.color.stain import apply_uneven_staining as _ao

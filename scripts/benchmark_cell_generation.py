@@ -10,7 +10,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from cell_gen.composition.single_cell import generate_single_cell
-from cell_gen.config import WBCType
+from cell_gen.config import DEFAULT_RENDER_SCALE, WBCType
 
 RUNS: int = 10
 IMAGE_SIZE: tuple[int, int] = (512, 512)
@@ -77,7 +77,11 @@ def benchmark_stage(wbc_type: WBCType, runs: int = 3) -> None:
         cell_mask = np.zeros((h, w), dtype=bool)
         nuc_mask = np.zeros((h, w), dtype=bool)
         positions = place_granules(
-            cytoplasm_mask=cell_mask, nucleus_mask=nuc_mask, wbc_type=wbc_type, rng=rng
+            cytoplasm_mask=cell_mask,
+            nucleus_mask=nuc_mask,
+            wbc_type=wbc_type,
+            render_scale=DEFAULT_RENDER_SCALE,
+            rng=rng,
         )
         start = time.perf_counter()
         gr.render_granules(

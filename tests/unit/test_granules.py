@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from cell_gen.config import DEFAULT_RENDER_SCALE
 from cell_gen.granules.placement import GranulePosition, place_granules
 from cell_gen.granules.render import render_granules
 from cell_gen.types import WBCType
@@ -9,8 +10,6 @@ from cell_gen.types import WBCType
 
 def test_place_granules_neutrophil(rng: np.random.Generator) -> None:
     """Neutrophil granule placement returns expected count."""
-    from cell_gen.config import DEFAULT_RENDER_SCALE
-
     cytoplasm_mask = np.zeros((128, 128), dtype=np.bool_)
     cytoplasm_mask[16:112, 16:112] = True
     nucleus_mask = np.zeros((128, 128), dtype=np.bool_)
@@ -28,8 +27,6 @@ def test_place_granules_neutrophil(rng: np.random.Generator) -> None:
 
 def test_place_granules_excludes_nucleus(rng: np.random.Generator) -> None:
     """Granule placement excludes nucleus region."""
-    from cell_gen.config import DEFAULT_RENDER_SCALE
-
     cytoplasm_mask = np.zeros((128, 128), dtype=np.bool_)
     cytoplasm_mask[16:112, 16:112] = True
     nucleus_mask = np.zeros((128, 128), dtype=np.bool_)

@@ -28,9 +28,16 @@ class RenderScale:
 
     Attributes:
         um_per_px: Micrometres per pixel. Lower values mean higher resolution.
+
+    Raises:
+        ValueError: If um_per_px is not strictly positive.
     """
 
     um_per_px: float
+
+    def __post_init__(self) -> None:
+        if self.um_per_px <= 0.0:
+            raise ValueError("RenderScale.um_per_px must be positive")
 
     def to_px(self, um: float) -> float:
         """Convert micrometres to pixels.
