@@ -12,6 +12,8 @@ from cell_gen.color.stain import (
     apply_uneven_staining,
 )
 from cell_gen.config import (
+    BASOPHIL_FILAMENT_WIDTH_UM_MAX,
+    BASOPHIL_FILAMENT_WIDTH_UM_MIN,
     CELL_SIZE_CV,
     DEFAULT_RENDER_SCALE,
     NEUTROPHIL_FILAMENT_WIDTH_UM_MAX,
@@ -122,10 +124,12 @@ def generate_single_cell(
             rr, cc = draw.polygon(ly, lx, shape=(h, w))  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
             nucleus_mask[rr, cc] = True
 
-        # Connect lobes with filaments — basophils use thicker bridges (0.5-0.75 um)
-        # since nucleus is often obscured by granules; neutrophils use thin filaments (0.2-0.5 um)
+        # Connect lobes with filaments — basophils use thicker bridges than neutrophils
+        # since nucleus is often obscured by granules
         if wbc_type == WBCType.BASOPHIL:
-            filament_width_um = (0.5 + 0.75) / 2
+            filament_width_um = (
+                BASOPHIL_FILAMENT_WIDTH_UM_MIN + BASOPHIL_FILAMENT_WIDTH_UM_MAX
+            ) / 2
         else:
             filament_width_um = (
                 NEUTROPHIL_FILAMENT_WIDTH_UM_MIN + NEUTROPHIL_FILAMENT_WIDTH_UM_MAX

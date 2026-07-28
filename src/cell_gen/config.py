@@ -128,6 +128,8 @@ EOSINOPHIL_LOBE_SIZE_UM_MAX: Final[float] = 5.0
 BASOPHIL_LOBE_COUNT: Final[int] = 2
 BASOPHIL_LOBE_SIZE_UM_MIN: Final[float] = 4.0
 BASOPHIL_LOBE_SIZE_UM_MAX: Final[float] = 6.0
+BASOPHIL_FILAMENT_WIDTH_UM_MIN: Final[float] = 0.5
+BASOPHIL_FILAMENT_WIDTH_UM_MAX: Final[float] = 0.75
 
 # Monocyte nucleus
 MONOCYTE_NUCLEAR_PERTURBATION: Final[list[tuple[float, int, str]]] = [
