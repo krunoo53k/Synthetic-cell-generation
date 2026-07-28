@@ -204,3 +204,43 @@ def test_smear_all_channels_non_zero() -> None:
     assert np.any(image[:, :, 1] > 0), "Green channel is all zeros"
     assert np.any(image[:, :, 2] > 0), "Blue channel is all zeros"
     assert np.any(image[:, :, 3] > 0), "Alpha channel is all zeros"
+
+
+def test_wbc_overlap_check_uses_cell_alpha() -> None:
+    """Overlap checking must only count occupied pixels inside the cell alpha mask.
+
+    Regression test for #31A: the old expression used incorrect operator
+    precedence and effectively ignored the cell alpha mask.
+    """
+    from cell_gen.composition.blood_smear import (
+        _place_cell_with_rejection,  # type: ignore[reportPrivateUsage]
+    )
+
+    canvas_size = 18
+    cell_size = 16
+
+    # Cell has opaque pixels only in the centre 8x8 region.
+    cell = np.zeros((cell_size, cell_size, 4), dtype=np.uint8)
+    cell[4:12, 4:12, :3] = 100
+    cell[4:12, 4:12, 3] = 255
+
+    # Occupied mask is true everywhere except the region where the cell alpha
+    # may land for either possible random offset.
+    occupied = np.ones((canvas_size, canvas_size), dtype=np.float64)
+    occupied[3:14, 3:14] = 0.0
+
+    image = np.zeros((canvas_size, canvas_size, 4), dtype=np.uint8)
+    rng = np.random.default_rng(0)
+
+    _place_cell_with_rejection(
+        cell=cell,
+        occupied=occupied,
+        canvas_size=(canvas_size, canvas_size),
+        max_overlap=0.2,
+        image=image,
+        rng=rng,
+    )
+
+    assert np.any(image[:, :, 3] > 0), (
+        "Overlap check should ignore occupied pixels outside the cell alpha mask"
+    )

@@ -325,7 +325,7 @@ def _place_cell_with_rejection(
 
         # Check overlap with occupied mask
         cell_alpha = cell[:cell_h_slice, :cell_w_slice, 3].astype(np.bool_)
-        overlap_pixels = int(np.sum(occupied[y_offset:y_end, x_offset:x_end] > 0 & cell_alpha))
+        overlap_pixels = int(np.sum((occupied[y_offset:y_end, x_offset:x_end] > 0) & cell_alpha))
         overlap_fraction = overlap_pixels / cell_area if cell_area > 0 else 1.0
 
         if overlap_fraction <= max_overlap:
