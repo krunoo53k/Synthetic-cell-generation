@@ -12,7 +12,7 @@ from cell_gen.types import RenderScale, WBCType
 
 __all__: list[str] = ["GranulePosition", "GranuleType", "PlacementStrategy", "place_granules"]
 
-# Sparse placement near-nucleus radius in um — per IMPLEMENTATION_GUIDE §5.B
+# Sparse placement near-nucleus radius in um — per SPEC §5.2
 _SPARSE_NEAR_NUCLEUS_RADIUS_UM: Final[float] = 5.0
 
 
@@ -401,7 +401,7 @@ def _place_scattered(
     selected = valid_pixels[indices]
 
     # For LGL: skew toward periphery using biological cell radius
-    cell_radius_um = CELL_RADIUS_UM.get(WBCType.LYMPHOCYTE_LARGE, 8.0)
+    cell_radius_um = CELL_RADIUS_UM[WBCType.LYMPHOCYTE_LARGE]
     max_dist_px = render_scale.to_px(cell_radius_um)
 
     positions: list[GranulePosition] = []

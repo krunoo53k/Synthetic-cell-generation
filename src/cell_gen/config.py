@@ -432,7 +432,7 @@ def single_cell_render_scale(
         raise ValueError(f"image_size must be positive, got {image_size}")
 
     min_dim = min(image_size)
-    diameter_um = WBC_DIAMETER_UM[wbc_type]
+    diameter_um = WBC_DIAMETER_UM.get(wbc_type, 12.0)
     target_displayed_diameter_px = min_dim * TARGET_CELL_CANVAS_FILL
     um_per_px = diameter_um / target_displayed_diameter_px
 
