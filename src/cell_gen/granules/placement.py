@@ -440,11 +440,15 @@ def _poisson_disc_sampling(
 
     Uses a dart-throwing approach with a spatial grid for fast neighbour lookup.
 
+    The active list stores (y, x) coordinate tuples rather than indices,
+    ensuring consistent indexing when new points are appended and popped.
+
     Args:
         valid_pixels: Array of (y, x) coordinates of valid pixels.
         count: Target number of granules.
         min_radius: Minimum distance between granules (in pixels).
         placement_mask: Boolean mask of valid placement region.
+        granule_type: Type of granule for GranulePosition objects.
         rng: Random number generator.
 
     Returns:
@@ -490,20 +494,22 @@ def _poisson_disc_sampling(
     # before its neighborhood fills, so we need enough seeds for the target count
     n_initial_seeds = min(count, max(10, min(50, len(valid_pixels))))
     seed_indices = rng.choice(len(valid_pixels), size=n_initial_seeds, replace=False)
-    active: list[int] = [int(idx) for idx in seed_indices]
+    active: list[tuple[int, int]] = []
+    for idx in seed_indices:
+        y, x = valid_pixels[int(idx)]
+        active.append((int(y), int(x)))
     max_attempts = 100
 
     while len(positions) < count and active:
         idx = int(rng.integers(len(active)))
-        seed_idx = active.pop(idx)
-        sy, sx = valid_pixels[seed_idx]
+        seed_y, seed_x = active.pop(idx)
 
         placed = False
         for _attempt in range(max_attempts):
             angle = rng.uniform(0, 2 * np.pi)
             distance = rng.uniform(min_radius, min_radius * 2)
-            px = int(sx + distance * np.cos(angle))
-            py = int(sy + distance * np.sin(angle))
+            px = int(seed_x + distance * np.cos(angle))
+            py = int(seed_y + distance * np.sin(angle))
 
             if py < 0 or py >= h or px < 0 or px >= w:
                 continue
@@ -521,7 +527,7 @@ def _poisson_disc_sampling(
                     )
                 )
                 _set_grid(py, px, new_idx)
-                active.append(new_idx)
+                active.append((py, px))
                 placed = True
                 break
 
