@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 import numpy.typing as npt
+import pytest
 from skimage import measure
 
 from cell_gen.color.palette import BACKGROUND, RBC_BODY
@@ -213,7 +214,7 @@ def test_wbc_overlap_check_uses_cell_alpha() -> None:
     precedence and effectively ignored the cell alpha mask.
     """
     from cell_gen.composition.blood_smear import (
-        _place_cell_with_rejection,  # type: ignore[reportPrivateUsage]
+        _reserve_cell_with_rejection,  # type: ignore[reportPrivateUsage]
     )
 
     canvas_size = 18
@@ -229,18 +230,70 @@ def test_wbc_overlap_check_uses_cell_alpha() -> None:
     occupied = np.ones((canvas_size, canvas_size), dtype=np.float64)
     occupied[3:14, 3:14] = 0.0
 
-    image = np.zeros((canvas_size, canvas_size, 4), dtype=np.uint8)
     rng = np.random.default_rng(0)
 
-    _place_cell_with_rejection(
+    placement = _reserve_cell_with_rejection(
         cell=cell,
         occupied=occupied,
         canvas_size=(canvas_size, canvas_size),
         max_overlap=0.2,
-        image=image,
         rng=rng,
     )
 
-    assert np.any(image[:, :, 3] > 0), (
-        "Overlap check should ignore occupied pixels outside the cell alpha mask"
+    assert placement is not None, (
+        "Placement should succeed when overlap check ignores occupied pixels "
+        "outside the cell alpha mask"
     )
+    _, y_off, y_end, x_off, x_end = placement
+    assert y_end - y_off > 0 and x_end - x_off > 0
+
+
+def test_wbc_is_composited_above_rbc_layer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """WBCs must remain visible after the RBC layer is composited.
+
+    Regression test for #31B: previously RBCs were composited after WBCs,
+    so RBC pixels could overwrite WBC pixels.
+    """
+    import cell_gen.composition.blood_smear as bs
+    from cell_gen.color.palette import RBC_BODY
+    from cell_gen.types import WBCType
+
+    def fake_single_cell(**kwargs: object) -> np.ndarray:
+        img = np.zeros((64, 64, 4), dtype=np.uint8)
+        img[16:48, 16:48] = (255, 0, 255, 255)
+        return img
+
+    def identity_image(image: np.ndarray, *args: object, **kwargs: object) -> np.ndarray:
+        return image
+
+    def fake_rbc_layer(
+        image: np.ndarray,
+        occupied: np.ndarray,
+        *args: object,
+        **kwargs: object,
+    ) -> None:
+        image[:, :, :3] = RBC_BODY
+        image[:, :, 3] = 255
+        occupied[:] = 1.0
+
+    monkeypatch.setattr(bs, "generate_single_cell", fake_single_cell)
+    monkeypatch.setattr(bs, "_resize_cell", lambda cell, target_diameter_px: cell)
+    monkeypatch.setattr(bs, "_rotate_image", lambda image, angle: image)
+    monkeypatch.setattr(bs, "_place_rbc_layer", fake_rbc_layer)
+
+    monkeypatch.setattr(bs, "_apply_gaussian_noise", identity_image)
+    monkeypatch.setattr(bs, "_apply_uneven_staining", identity_image)
+    monkeypatch.setattr(bs, "_apply_stain_precipitate", identity_image)
+    monkeypatch.setattr(bs, "apply_depth_of_field_blur", identity_image)
+    monkeypatch.setattr(bs, "apply_illumination", identity_image)
+    monkeypatch.setattr(bs, "apply_artifacts", identity_image)
+
+    image = bs.generate_blood_smear(
+        image_size=(128, 128),
+        cell_counts={WBCType.NEUTROPHIL: 1},
+        rng=np.random.default_rng(0),
+    )
+
+    magenta = (image[:, :, 0] > 200) & (image[:, :, 1] < 80) & (image[:, :, 2] > 200)
+
+    assert np.any(magenta), "WBC pixels should remain visible above the RBC layer"

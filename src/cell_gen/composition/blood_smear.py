@@ -110,16 +110,18 @@ def generate_blood_smear(
             cell = _rotate_image(cell, angle)
             all_cells.append(cell)
 
-    # Place WBCs with rejection sampling
+    # --- Step 1: Reserve WBC positions (placement only, no compositing) ---
+    placed_wbcs: list[tuple[UInt8Array, int, int, int, int]] = []
     for cell in all_cells:
-        _place_cell_with_rejection(
+        placement = _reserve_cell_with_rejection(
             cell=cell,
             occupied=occupied,
             canvas_size=(h, w),
             max_overlap=MAX_CELL_OVERLAP_FRACTION,
-            image=image,
             rng=rng,
         )
+        if placement is not None:
+            placed_wbcs.append(placement)
 
     # --- Step 2: Generate and place RBCs (background layer, around WBCs) ---
     rbc_count = int(rng.integers(BLOOD_SMEAR_RBC_COUNT_MIN, BLOOD_SMEAR_RBC_COUNT_MAX + 1))
@@ -136,6 +138,18 @@ def generate_blood_smear(
         rotation_range_deg=CELL_ROTATION_RANGE_DEG,
         rng=rng,
     )
+
+    # --- Step 3: Composite reserved WBCs on top of the RBC background ---
+    for cell_crop, y_off, y_end, x_off, x_end in placed_wbcs:
+        _alpha_over_region(
+            src=cell_crop.astype(np.float64),
+            dst=image[y_off:y_end, x_off:x_end].astype(np.float64),
+            image=image,
+            y_off=y_off,
+            y_end=y_end,
+            x_off=x_off,
+            x_end=x_end,
+        )
 
     # --- Step 3: Apply global microscopy effects to the full composite ---
 
@@ -287,23 +301,30 @@ def _place_rbc_layer(
             continue
 
 
-def _place_cell_with_rejection(
+def _reserve_cell_with_rejection(
     cell: UInt8Array,
     occupied: npt.NDArray[np.float64],
     canvas_size: tuple[int, int],
     max_overlap: float,
-    image: UInt8Array,
     rng: np.random.Generator,
-) -> None:
-    """Place a single WBC using rejection sampling.
+) -> tuple[UInt8Array, int, int, int, int] | None:
+    """Reserve a WBC position using rejection sampling without compositing.
+
+    Finds a valid position where overlap with the occupied mask is below
+    the threshold, then returns the cell crop and bounding box for later
+    compositing. This separates placement from rendering so WBCs can be
+    composited after the RBC background layer.
 
     Args:
-        cell: RGBA cell image (256x256).
-        occupied: Float mask tracking occupied pixel area.
+        cell: RGBA cell image (H, W, 4).
+        occupied: Float mask tracking occupied pixel area (0-1).
         canvas_size: (height, width) of the canvas.
         max_overlap: Maximum allowed overlap fraction.
-        image: Current composite image (modified in place).
         rng: Random number generator.
+
+    Returns:
+        Tuple of (cell_crop, y_offset, y_end, x_offset, x_end) if a valid
+        position is found, or None if no position is found after 100 attempts.
     """
     h, w = canvas_size
     cell_h, cell_w = cell.shape[:2]
@@ -323,29 +344,18 @@ def _place_cell_with_rejection(
         cell_h_slice = y_end - y_offset
         cell_w_slice = x_end - x_offset
 
-        # Check overlap with occupied mask
+        # Check overlap with occupied mask using corrected expression
         cell_alpha = cell[:cell_h_slice, :cell_w_slice, 3].astype(np.bool_)
         overlap_pixels = int(np.sum((occupied[y_offset:y_end, x_offset:x_end] > 0) & cell_alpha))
         overlap_fraction = overlap_pixels / cell_area if cell_area > 0 else 1.0
 
         if overlap_fraction <= max_overlap:
-            # Alpha-over compositing
-            _alpha_over_region(
-                src=cell[:cell_h_slice, :cell_w_slice].astype(np.float64),
-                dst=image[y_offset:y_end, x_offset:x_end].astype(np.float64),
-                image=image,
-                y_off=y_offset,
-                y_end=y_end,
-                x_off=x_offset,
-                x_end=x_end,
-            )
-
-            # Update occupied mask
+            # Update occupied mask with the WBC alpha region
             occupied[y_offset:y_end, x_offset:x_end] = np.maximum(
                 occupied[y_offset:y_end, x_offset:x_end],
                 cell_alpha.astype(np.float64),
             )
-            return
+            return (cell[:cell_h_slice, :cell_w_slice].copy(), y_offset, y_end, x_offset, x_end)
 
 
 def _alpha_over_region(
