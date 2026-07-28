@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Final
 
@@ -15,6 +16,32 @@ UInt8Array = npt.NDArray[np.uint8]
 # Alpha channel constants
 ALPHA_OPAQUE: Final[int] = 255
 ALPHA_TRANSPARENT: Final[int] = 0
+
+
+@dataclass(frozen=True)
+class RenderScale:
+    """Render scale context for physical-to-pixel conversions.
+
+    Defines the microscope resolution (microns per pixel) used throughout
+    the pipeline to ensure biological dimensions are consistent regardless
+    of canvas size.
+
+    Attributes:
+        um_per_px: Micrometres per pixel. Lower values mean higher resolution.
+    """
+
+    um_per_px: float
+
+    def to_px(self, um: float) -> float:
+        """Convert micrometres to pixels.
+
+        Args:
+            um: Dimension in micrometres.
+
+        Returns:
+            Dimension in pixels.
+        """
+        return um / self.um_per_px
 
 
 class WBCType(Enum):

@@ -149,11 +149,7 @@ def generate_chromatin_texture(
     noise2 = _fractal_noise(w, h, params.scale2, params.octaves2, rng)
     noise3 = _fractal_noise(w, h, params.scale3, params.octaves3, rng)
 
-    combined = (
-        params.weight1 * noise1
-        + params.weight2 * noise2
-        + params.weight3 * noise3
-    )
+    combined = params.weight1 * noise1 + params.weight2 * noise2 + params.weight3 * noise3
     # Normalise to [0, 1]
     combined = (combined - combined.min()) / (combined.max() - combined.min())
 

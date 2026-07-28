@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Final
 
-from cell_gen.types import RGB, WBCType
+from cell_gen.types import RGB, RenderScale, WBCType
 
 # ============================================================
 # Cell shape perturbation coefficients — per SPEC §2
@@ -103,6 +103,9 @@ PERLIN_PERSISTENCE: Final[float] = 0.5
 
 # Microscope resolution — per SPEC §8.1
 MICROSCOPE_RESOLUTION_UM_PER_PX: Final[float] = 0.25
+
+# Default render scale — per SPEC §8.1
+DEFAULT_RENDER_SCALE: Final[RenderScale] = RenderScale(um_per_px=MICROSCOPE_RESOLUTION_UM_PER_PX)
 
 # ============================================================
 # Nucleus parameters — per SPEC §3

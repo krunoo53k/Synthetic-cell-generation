@@ -10,7 +10,7 @@ from cell_gen.microscopy.artifacts import apply_artifacts
 from cell_gen.microscopy.depth_of_field import apply_depth_of_field_blur
 from cell_gen.microscopy.illumination import apply_illumination
 from cell_gen.shapes.parametric import generate_rbc_boundary, render_rbc_small
-from cell_gen.types import UInt8Array, WBCType
+from cell_gen.types import RenderScale, UInt8Array, WBCType
 
 __all__: list[str] = ["generate_blood_smear"]
 
@@ -46,15 +46,18 @@ def generate_blood_smear(
         BLOOD_SMEAR_WBC_COUNT_MAX,
         BLOOD_SMEAR_WBC_COUNT_MIN,
         CELL_ROTATION_RANGE_DEG,
+        DEFAULT_RENDER_SCALE,
         MAX_CELL_OVERLAP_FRACTION,
-        MICROSCOPE_RESOLUTION_UM_PER_PX,
         RBC_DIAMETER_UM_MAX,
         RBC_DIAMETER_UM_MIN,
         WBC_DIAMETER_UM,
     )
+    from cell_gen.types import WBCType
 
     if rng is None:
         rng = np.random.default_rng(42)
+
+    render_scale = DEFAULT_RENDER_SCALE
 
     if image_size is None:
         image_size = BLOOD_SMEAR_CANVAS_SIZE
@@ -84,12 +87,13 @@ def generate_blood_smear(
             cell = generate_single_cell(
                 wbc_type=wbc_type,
                 image_size=(256, 256),
+                render_scale=render_scale,
                 rng=rng,
                 apply_microscopy=False,
             )
             # Resize to biological pixel diameter
             diameter_um = WBC_DIAMETER_UM.get(wbc_type, 12.0)
-            diameter_px = int(diameter_um / MICROSCOPE_RESOLUTION_UM_PER_PX)
+            diameter_px = int(render_scale.to_px(diameter_um))
             cell = _resize_cell(cell, diameter_px)
             # Random rotation
             angle = float(rng.uniform(0, CELL_ROTATION_RANGE_DEG)) * np.pi / 180.0
@@ -109,8 +113,8 @@ def generate_blood_smear(
 
     # --- Step 2: Generate and place RBCs (background layer, around WBCs) ---
     rbc_count = int(rng.integers(BLOOD_SMEAR_RBC_COUNT_MIN, BLOOD_SMEAR_RBC_COUNT_MAX + 1))
-    rbc_diameter_px_min = RBC_DIAMETER_UM_MIN / MICROSCOPE_RESOLUTION_UM_PER_PX
-    rbc_diameter_px_max = RBC_DIAMETER_UM_MAX / MICROSCOPE_RESOLUTION_UM_PER_PX
+    rbc_diameter_px_min = render_scale.to_px(RBC_DIAMETER_UM_MIN)
+    rbc_diameter_px_max = render_scale.to_px(RBC_DIAMETER_UM_MAX)
 
     _place_rbc_layer(
         image=image,
@@ -141,9 +145,9 @@ def generate_blood_smear(
     cytoplasm_mask = combined_cytoplasm_mask & ~combined_nucleus_mask
 
     # Stain variation (SPEC §7.4)
-    image = _apply_gaussian_noise(image=image, rng=rng)
-    image = _apply_uneven_staining(image=image, rng=rng)
-    image = _apply_stain_precipitate(image=image, rng=rng)
+    image = _apply_gaussian_noise(image=image, rng=rng, render_scale=render_scale)
+    image = _apply_uneven_staining(image=image, rng=rng, render_scale=render_scale)
+    image = _apply_stain_precipitate(image=image, rng=rng, render_scale=render_scale)
 
     # Depth of field blur — region-based per SPEC §8.2
     image = apply_depth_of_field_blur(
@@ -458,22 +462,34 @@ def _rotate_image(
     return result
 
 
-def _apply_gaussian_noise(image: UInt8Array, rng: np.random.Generator) -> UInt8Array:
+def _apply_gaussian_noise(
+    image: UInt8Array,
+    rng: np.random.Generator,
+    render_scale: RenderScale,
+) -> UInt8Array:
     """Apply stain colour noise for blood smear compositing."""
     from cell_gen.color.stain import apply_gaussian_noise as _ao
 
     return _ao(image=image, rng=rng)
 
 
-def _apply_uneven_staining(image: UInt8Array, rng: np.random.Generator) -> UInt8Array:
+def _apply_uneven_staining(
+    image: UInt8Array,
+    rng: np.random.Generator,
+    render_scale: RenderScale,
+) -> UInt8Array:
     """Apply uneven staining for blood smear compositing."""
     from cell_gen.color.stain import apply_uneven_staining as _ao
 
     return _ao(image=image, rng=rng)
 
 
-def _apply_stain_precipitate(image: UInt8Array, rng: np.random.Generator) -> UInt8Array:
+def _apply_stain_precipitate(
+    image: UInt8Array,
+    rng: np.random.Generator,
+    render_scale: RenderScale,
+) -> UInt8Array:
     """Apply stain precipitate for blood smear compositing."""
     from cell_gen.color.stain import apply_stain_precipitate as _ao
 
-    return _ao(image=image, rng=rng)
+    return _ao(image=image, rng=rng, render_scale=render_scale)

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from cell_gen.types import RGB, UInt8Array
+from cell_gen.types import RGB, RenderScale, UInt8Array
 
 _STAIN_PRECIPITATE_COLOR: RGB = (16, 8, 32)
 _GAUSSIAN_NOISE_SIGMA_MIN: float = 5.0
@@ -46,6 +46,7 @@ def apply_stain_precipitate(
     precipitate_color: RGB = _STAIN_PRECIPITATE_COLOR,
     count: int | None = None,
     rng: np.random.Generator | None = None,
+    render_scale: RenderScale | None = None,
 ) -> UInt8Array:
     """Add random dark specks to simulate stain precipitate.
 
@@ -55,6 +56,8 @@ def apply_stain_precipitate(
         count: Number of specks. Defaults to uniform random in
             [_STAIN_PRECIPITATE_COUNT_MIN, _STAIN_PRECIPITATE_COUNT_MAX].
         rng: Random number generator.
+        render_scale: Render scale for um-to-px conversion. Defaults to
+            0.25 um/px if not provided.
 
     Returns:
         Image with precipitate specks overlaid.
@@ -63,15 +66,21 @@ def apply_stain_precipitate(
         rng = np.random.default_rng()
     if count is None:
         count = int(rng.integers(_STAIN_PRECIPITATE_COUNT_MIN, _STAIN_PRECIPITATE_COUNT_MAX + 1))
+    if render_scale is None:
+        from cell_gen.config import DEFAULT_RENDER_SCALE
+
+        render_scale = DEFAULT_RENDER_SCALE
 
     h, w = image.shape[:2]
     result = image.copy()
     for _ in range(count):
         cx = int(rng.integers(0, w))  # pyright: ignore[reportUnknownArgumentType]
         cy = int(rng.integers(0, h))  # pyright: ignore[reportUnknownArgumentType]
-        radius = float(rng.uniform(_STAIN_PRECIPITATE_SIZE_UM_MIN, _STAIN_PRECIPITATE_SIZE_UM_MAX))
+        radius_um = float(
+            rng.uniform(_STAIN_PRECIPITATE_SIZE_UM_MIN, _STAIN_PRECIPITATE_SIZE_UM_MAX)
+        )
         opacity = float(rng.uniform(_STAIN_PRECIPITATE_OPACITY_MIN, _STAIN_PRECIPITATE_OPACITY_MAX))
-        r_px = max(1, int(radius / 0.25))
+        r_px = max(1, int(render_scale.to_px(radius_um)))
         y_min = max(0, cy - r_px)
         y_max = min(h, cy + r_px + 1)
         x_min = max(0, cx - r_px)

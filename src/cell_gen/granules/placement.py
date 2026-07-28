@@ -6,7 +6,7 @@ from enum import Enum
 import numpy as np
 import numpy.typing as npt
 
-from cell_gen.types import WBCType
+from cell_gen.types import RenderScale, WBCType
 
 __all__: list[str] = ["GranulePosition", "GranuleType", "PlacementStrategy", "place_granules"]
 
@@ -125,6 +125,7 @@ def place_granules(
     cytoplasm_mask: npt.NDArray[np.bool_],
     nucleus_mask: npt.NDArray[np.bool_],
     wbc_type: WBCType,
+    render_scale: RenderScale,
     rng: np.random.Generator,
     nucleus_centre_px: tuple[float, float] | None = None,
 ) -> list[GranulePosition]:
@@ -188,6 +189,7 @@ def place_granules(
             else GranuleType.SECONDARY,
             count=sec_count,
             strategy=sec_strategy,
+            render_scale=render_scale,
             nucleus_centre_px=nucleus_centre_px,
             rng=rng,
         )
@@ -204,6 +206,7 @@ def place_granules(
             else GranuleType.PRIMARY,
             count=pri_count,
             strategy=pri_strategy,
+            render_scale=render_scale,
             nucleus_centre_px=nucleus_centre_px,
             rng=rng,
         )
@@ -217,6 +220,7 @@ def _place_single_type(
     granule_type: GranuleType,
     count: int,
     strategy: PlacementStrategy,
+    render_scale: RenderScale,
     nucleus_centre_px: tuple[float, float],
     rng: np.random.Generator,
 ) -> list[GranulePosition]:
@@ -238,9 +242,7 @@ def _place_single_type(
         return []
 
     radius_um = _GRANULE_RADIUS_UM[granule_type]
-    from cell_gen.config import MICROSCOPE_RESOLUTION_UM_PER_PX
-
-    radius_px = radius_um / MICROSCOPE_RESOLUTION_UM_PER_PX
+    radius_px = render_scale.to_px(radius_um)
 
     match strategy:
         case PlacementStrategy.EVEN | PlacementStrategy.EVEN_DENSE:

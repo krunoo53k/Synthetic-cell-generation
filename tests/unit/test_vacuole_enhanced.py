@@ -3,6 +3,7 @@ from __future__ import annotations
 import numpy as np
 import numpy.typing as npt
 
+from cell_gen.config import DEFAULT_RENDER_SCALE
 from cell_gen.granules.placement import place_granules
 from cell_gen.granules.render import render_granules
 from cell_gen.types import WBCType
@@ -52,11 +53,15 @@ class TestVacuoleGranuleInteraction:
         image = np.full((128, 128, 4), bg_color, dtype=np.uint8)
 
         # Place and render eosinophil granules
-        granule_positions = place_granules(cell_mask, nucleus_mask, WBCType.EOSINOPHIL, rng)
+        granule_positions = place_granules(
+            cell_mask, nucleus_mask, WBCType.EOSINOPHIL, DEFAULT_RENDER_SCALE, rng
+        )
         image = render_granules(image, granule_positions, WBCType.EOSINOPHIL, rng)
 
         # Generate and render monocyte vacuoles (which will clear granule colour)
-        vacuoles = generate_vacuoles(cell_mask, nucleus_mask, WBCType.MONOCYTE, rng)
+        vacuoles = generate_vacuoles(
+            cell_mask, nucleus_mask, WBCType.MONOCYTE, DEFAULT_RENDER_SCALE, rng
+        )
         assert len(vacuoles) > 0, "Expected at least one vacuole for this test"
 
         image = render_vacuoles(image, vacuoles, WBCType.MONOCYTE)
@@ -151,7 +156,9 @@ class TestVacuoleCount:
         high_counts: list[int] = []
         for seed in range(20):
             rng = np.random.default_rng(seed)
-            vacuoles = generate_vacuoles(cell_mask, nucleus_mask, WBCType.MONOCYTE, rng)
+            vacuoles = generate_vacuoles(
+                cell_mask, nucleus_mask, WBCType.MONOCYTE, DEFAULT_RENDER_SCALE, rng
+            )
             count = len(vacuoles)
             if count >= 10:
                 high_counts.append(count)
@@ -159,7 +166,11 @@ class TestVacuoleCount:
         counts_observed = [
             len(
                 generate_vacuoles(
-                    cell_mask, nucleus_mask, WBCType.MONOCYTE, np.random.default_rng(s)
+                    cell_mask,
+                    nucleus_mask,
+                    WBCType.MONOCYTE,
+                    DEFAULT_RENDER_SCALE,
+                    np.random.default_rng(s),
                 )
             )
             for s in range(20)
@@ -173,11 +184,15 @@ class TestVacuoleCount:
 
     def test_neutrophil_rare_vacuoles_0_to_2(self) -> None:
         """Neutrophil vacuole count in [0, 2] across 10 seeds."""
+        from cell_gen.config import DEFAULT_RENDER_SCALE
+
         cell_mask, nucleus_mask = _make_mask()
 
         for seed in range(10):
             rng = np.random.default_rng(seed)
-            vacuoles = generate_vacuoles(cell_mask, nucleus_mask, WBCType.NEUTROPHIL, rng)
+            vacuoles = generate_vacuoles(
+                cell_mask, nucleus_mask, WBCType.NEUTROPHIL, DEFAULT_RENDER_SCALE, rng
+            )
             count = len(vacuoles)
             assert 0 <= count <= 2, (
                 f"Neutrophil vacuole count {count} at seed {seed} outside [0, 2] range"

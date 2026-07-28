@@ -9,7 +9,7 @@ from skimage import draw  # type: ignore[reportUnknownVariableType]
 
 from cell_gen.color.palette import CELL_PALETTE
 from cell_gen.config import VACUOLE_COUNT, VACUOLE_RADIUS_UM
-from cell_gen.types import RGB, BoolArray, WBCType
+from cell_gen.types import RGB, BoolArray, RenderScale, WBCType
 
 __all__: list[str] = ["Vacuole", "generate_vacuoles", "render_vacuoles"]
 
@@ -38,6 +38,7 @@ def generate_vacuoles(
     cytoplasm_mask: BoolArray,
     nucleus_mask: BoolArray,
     wbc_type: WBCType,
+    render_scale: RenderScale,
     rng: np.random.Generator,
 ) -> list[Vacuole]:
     """Generate vacuole specifications within the cytoplasm.
@@ -67,9 +68,8 @@ def generate_vacuoles(
         return []
 
     radius_um_range = VACUOLE_RADIUS_UM.get(wbc_type, (1.0, 3.0))
-    resolution = 0.25  # um per pixel (SPEC §8.1)
-    radius_px_min = radius_um_range[0] / resolution  # config stores RADIUS, not diameter
-    radius_px_max = radius_um_range[1] / resolution
+    radius_px_min = render_scale.to_px(radius_um_range[0])  # config stores RADIUS, not diameter
+    radius_px_max = render_scale.to_px(radius_um_range[1])
     radius_px_min = max(2.0, radius_px_min)
     radius_px_max = max(radius_px_min + 2.0, radius_px_max)
 

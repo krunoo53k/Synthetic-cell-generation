@@ -3,6 +3,7 @@ from __future__ import annotations
 import numpy as np
 import numpy.typing as npt
 
+from cell_gen.config import DEFAULT_RENDER_SCALE
 from cell_gen.granules.placement import (
     GranulePosition,
     GranuleType,
@@ -79,7 +80,9 @@ class TestGranulePlacement:
         cytoplasm_mask, nucleus_mask = _make_cytoplasm_mask()
         for seed in range(5):
             rng = np.random.default_rng(seed)
-            positions = place_granules(cytoplasm_mask, nucleus_mask, WBCType.NEUTROPHIL, rng)
+            positions = place_granules(
+                cytoplasm_mask, nucleus_mask, WBCType.NEUTROPHIL, DEFAULT_RENDER_SCALE, rng
+            )
             secondary = [p for p in positions if p.granule_type == GranuleType.SECONDARY]
             assert 50 <= len(secondary) <= 100, f"Seed {seed}: {len(secondary)} secondary granules"
 
@@ -92,7 +95,9 @@ class TestGranulePlacement:
         cytoplasm_mask, nucleus_mask = _make_cytoplasm_mask()
         for seed in range(5):
             rng = np.random.default_rng(seed)
-            positions = place_granules(cytoplasm_mask, nucleus_mask, WBCType.NEUTROPHIL, rng)
+            positions = place_granules(
+                cytoplasm_mask, nucleus_mask, WBCType.NEUTROPHIL, DEFAULT_RENDER_SCALE, rng
+            )
             primary = [p for p in positions if p.granule_type == GranuleType.PRIMARY]
             assert 3 <= len(primary) <= 15, f"Seed {seed}: {len(primary)} primary granules"
 
@@ -105,7 +110,9 @@ class TestGranulePlacement:
         cytoplasm_mask, nucleus_mask = _make_cytoplasm_mask()
         for seed in range(5):
             rng = np.random.default_rng(seed)
-            positions = place_granules(cytoplasm_mask, nucleus_mask, WBCType.EOSINOPHIL, rng)
+            positions = place_granules(
+                cytoplasm_mask, nucleus_mask, WBCType.EOSINOPHIL, DEFAULT_RENDER_SCALE, rng
+            )
             eos = [p for p in positions if p.granule_type == GranuleType.EOSINOPHIL]
             assert 50 <= len(eos) <= 100, f"Seed {seed}: {len(eos)} eosinophil granules"
 
@@ -113,7 +120,9 @@ class TestGranulePlacement:
         """Basophil granules should be placed (OVER_NUCLEUS strategy allows full cell)."""
         cytoplasm_mask, nucleus_mask = _make_cytoplasm_mask(nucleus_radius=50)
         rng = np.random.default_rng(42)
-        positions = place_granules(cytoplasm_mask, nucleus_mask, WBCType.BASOPHIL, rng)
+        positions = place_granules(
+            cytoplasm_mask, nucleus_mask, WBCType.BASOPHIL, DEFAULT_RENDER_SCALE, rng
+        )
         # Basophil uses OVER_NUCLEUS strategy, placement_mask = full cell (includes nucleus)
         assert len(positions) > 0, "Basophil should have granule positions"
 
@@ -122,7 +131,9 @@ class TestGranulePlacement:
         cytoplasm_mask, nucleus_mask = _make_cytoplasm_mask()
         for seed in range(5):
             rng = np.random.default_rng(seed)
-            positions = place_granules(cytoplasm_mask, nucleus_mask, WBCType.LYMPHOCYTE_LARGE, rng)
+            positions = place_granules(
+                cytoplasm_mask, nucleus_mask, WBCType.LYMPHOCYTE_LARGE, DEFAULT_RENDER_SCALE, rng
+            )
             azuro = [p for p in positions if p.granule_type == GranuleType.AZUROPHILIC]
             assert 0 <= len(azuro) <= 20, f"Seed {seed}: {len(azuro)} azurophilic granules"
 
@@ -130,7 +141,9 @@ class TestGranulePlacement:
         """Monocyte should return an empty granule list."""
         cytoplasm_mask, nucleus_mask = _make_cytoplasm_mask()
         rng = np.random.default_rng(42)
-        positions = place_granules(cytoplasm_mask, nucleus_mask, WBCType.MONOCYTE, rng)
+        positions = place_granules(
+            cytoplasm_mask, nucleus_mask, WBCType.MONOCYTE, DEFAULT_RENDER_SCALE, rng
+        )
         assert positions == [], "Monocyte should have no granules"
 
     def test_band_neutrophil_counts(self) -> None:
@@ -138,7 +151,9 @@ class TestGranulePlacement:
         cytoplasm_mask, nucleus_mask = _make_cytoplasm_mask()
         for seed in range(5):
             rng = np.random.default_rng(seed)
-            positions = place_granules(cytoplasm_mask, nucleus_mask, WBCType.BAND_NEUTROPHIL, rng)
+            positions = place_granules(
+                cytoplasm_mask, nucleus_mask, WBCType.BAND_NEUTROPHIL, DEFAULT_RENDER_SCALE, rng
+            )
             secondary = [p for p in positions if p.granule_type == GranuleType.SECONDARY]
             primary = [p for p in positions if p.granule_type == GranuleType.PRIMARY]
             assert 50 <= len(secondary) <= 100, f"Seed {seed}: {len(secondary)} secondary"
@@ -148,7 +163,9 @@ class TestGranulePlacement:
         """Neutrophil secondary granules: 0.8-2.0px, primary: 1.2-3.2px."""
         cytoplasm_mask, nucleus_mask = _make_cytoplasm_mask()
         rng = np.random.default_rng(42)
-        positions = place_granules(cytoplasm_mask, nucleus_mask, WBCType.NEUTROPHIL, rng)
+        positions = place_granules(
+            cytoplasm_mask, nucleus_mask, WBCType.NEUTROPHIL, DEFAULT_RENDER_SCALE, rng
+        )
         for p in positions:
             if p.granule_type == GranuleType.SECONDARY:
                 assert 0.8 <= p.radius <= 2.0, f"Secondary radius {p.radius} out of range"
@@ -163,7 +180,9 @@ class TestGranulePlacement:
         """
         cytoplasm_mask, nucleus_mask = _make_cytoplasm_mask()
         rng = np.random.default_rng(42)
-        positions = place_granules(cytoplasm_mask, nucleus_mask, WBCType.EOSINOPHIL, rng)
+        positions = place_granules(
+            cytoplasm_mask, nucleus_mask, WBCType.EOSINOPHIL, DEFAULT_RENDER_SCALE, rng
+        )
         for p in positions:
             assert 1.5 <= p.radius <= 5.0, f"Eosinophil radius {p.radius} out of range"
 
@@ -175,7 +194,9 @@ class TestGranulePlacement:
         """
         cytoplasm_mask, nucleus_mask = _make_cytoplasm_mask(nucleus_radius=50)
         rng = np.random.default_rng(42)
-        positions = place_granules(cytoplasm_mask, nucleus_mask, WBCType.BASOPHIL, rng)
+        positions = place_granules(
+            cytoplasm_mask, nucleus_mask, WBCType.BASOPHIL, DEFAULT_RENDER_SCALE, rng
+        )
         for p in positions:
             assert 0.5 <= p.radius <= 14.0, f"Basophil radius {p.radius} out of range"
 

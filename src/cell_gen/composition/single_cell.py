@@ -13,7 +13,6 @@ from cell_gen.color.stain import (
 )
 from cell_gen.config import (
     CELL_SIZE_CV,
-    MICROSCOPE_RESOLUTION_UM_PER_PX,
     NEUTROPHIL_FILAMENT_WIDTH_UM_MAX,
     NEUTROPHIL_FILAMENT_WIDTH_UM_MIN,
     TARGET_CELL_CANVAS_FILL,
@@ -33,7 +32,7 @@ from cell_gen.nucleus.shapes import (
 )
 from cell_gen.nucleus.shapes import generate_nucleus_shape
 from cell_gen.shapes.parametric import generate_cell_boundary
-from cell_gen.types import UInt8Array, WBCType
+from cell_gen.types import RenderScale, UInt8Array, WBCType
 from cell_gen.vacuoles.render import generate_vacuoles, render_vacuoles
 
 __all__: list[str] = ["generate_single_cell"]
@@ -42,6 +41,7 @@ __all__: list[str] = ["generate_single_cell"]
 def generate_single_cell(
     wbc_type: WBCType,
     image_size: tuple[int, int] = (512, 512),
+    render_scale: RenderScale | None = None,
     rng: np.random.Generator | None = None,
     apply_microscopy: bool = True,
 ) -> UInt8Array:
@@ -53,6 +53,8 @@ def generate_single_cell(
     Args:
         wbc_type: Type of white blood cell to generate.
         image_size: Output image dimensions (height, width) in pixels.
+        render_scale: Render scale context for physical-to-pixel conversions.
+            Defaults to DEFAULT_RENDER_SCALE (0.25 um/px).
         rng: Random number generator. If None, uses seed 42.
         apply_microscopy: If True, apply stain variation, DoF blur,
             illumination, and optical artifacts. Set False when the cell
@@ -64,6 +66,11 @@ def generate_single_cell(
     """
     if rng is None:
         rng = np.random.default_rng(42)
+
+    if render_scale is None:
+        from cell_gen.config import DEFAULT_RENDER_SCALE
+
+        render_scale = DEFAULT_RENDER_SCALE
 
     h, w = image_size
     center_x = float(w) / 2.0
@@ -119,13 +126,13 @@ def generate_single_cell(
         # Connect lobes with filaments — basophils use thicker bridges (0.5-0.75 um)
         # since nucleus is often obscured by granules; neutrophils use thin filaments (0.2-0.5 um)
         if wbc_type == WBCType.BASOPHIL:
-            filament_width_px = (0.5 + 0.75) / 2 / MICROSCOPE_RESOLUTION_UM_PER_PX
+            filament_width_um = (0.5 + 0.75) / 2
         else:
-            filament_width_px = (
-                (NEUTROPHIL_FILAMENT_WIDTH_UM_MIN + NEUTROPHIL_FILAMENT_WIDTH_UM_MAX)
-                / 2
-                / MICROSCOPE_RESOLUTION_UM_PER_PX
-            )
+            filament_width_um = (
+                NEUTROPHIL_FILAMENT_WIDTH_UM_MIN + NEUTROPHIL_FILAMENT_WIDTH_UM_MAX
+            ) / 2
+
+        filament_width_px = filament_width_um / render_scale.um_per_px
         # Compute actual lobe centres (mean of boundary) in canvas coords
         lobe_centres = [
             (float(lobe[:, 0].mean()) + center_x, float(lobe[:, 1].mean()) + center_y)
@@ -214,12 +221,14 @@ def generate_single_cell(
         cytoplasm_mask=cytoplasm_mask,
         nucleus_mask=nucleus_mask,
         wbc_type=wbc_type,
+        render_scale=render_scale,
         rng=rng,
     )
     vacuoles = generate_vacuoles(
         cytoplasm_mask=cytoplasm_mask,
         nucleus_mask=nucleus_mask,
         wbc_type=wbc_type,
+        render_scale=render_scale,
         rng=rng,
     )
 
@@ -252,7 +261,7 @@ def generate_single_cell(
         # 11b: Stain variation (SPEC §7.4) — colour noise, stain gradient, precipitate
         image = apply_gaussian_noise(image=image, rng=rng)
         image = apply_uneven_staining(image=image, rng=rng)
-        image = apply_stain_precipitate(image=image, rng=rng)
+        image = apply_stain_precipitate(image=image, rng=rng, render_scale=render_scale)
 
         # 11c: Depth of field blur — region-based per SPEC §8.2
         image = apply_depth_of_field_blur(
