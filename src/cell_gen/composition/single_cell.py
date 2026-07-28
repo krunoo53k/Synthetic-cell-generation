@@ -15,10 +15,10 @@ from cell_gen.config import (
     BASOPHIL_FILAMENT_WIDTH_UM_MAX,
     BASOPHIL_FILAMENT_WIDTH_UM_MIN,
     CELL_SIZE_CV,
-    DEFAULT_RENDER_SCALE,
     NEUTROPHIL_FILAMENT_WIDTH_UM_MAX,
     NEUTROPHIL_FILAMENT_WIDTH_UM_MIN,
     TARGET_CELL_CANVAS_FILL,
+    single_cell_render_scale,
 )
 from cell_gen.cytoplasm.fill import render_cytoplasm
 from cell_gen.cytoplasm.hof import render_perinuclear_hof
@@ -70,10 +70,16 @@ def generate_single_cell(
     if rng is None:
         rng = np.random.default_rng(42)
 
-    if render_scale is None:
-        render_scale = DEFAULT_RENDER_SCALE
-
     h, w = image_size
+
+    # Resolve render scale: use effective presentation scale when None,
+    # otherwise use the explicitly-provided physical scale (e.g. DEFAULT_RENDER_SCALE
+    # when composing into a blood smear).
+    if render_scale is None:
+        render_scale = single_cell_render_scale(
+            wbc_type=wbc_type,
+            image_size=image_size,
+        )
     center_x = float(w) / 2.0
     center_y = float(h) / 2.0
 
@@ -216,6 +222,7 @@ def generate_single_cell(
         cytoplasm_mask=cytoplasm_mask,
         nucleus_mask=nucleus_mask,
         wbc_type=wbc_type,
+        render_scale=render_scale,
         rng=rng,
     )
 

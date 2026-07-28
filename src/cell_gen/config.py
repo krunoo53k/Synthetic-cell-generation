@@ -404,3 +404,36 @@ WBC_DIAMETER_UM: Final[dict[WBCType, float]] = {
     WBCType.LYMPHOCYTE_LARGE: 12.0,
     WBCType.BAND_NEUTROPHIL: 12.5,
 }
+
+
+def single_cell_render_scale(
+    wbc_type: WBCType,
+    image_size: tuple[int, int],
+) -> RenderScale:
+    """Derive an effective render scale for single-cell presentation.
+
+    Computes um/px such that the biological diameter of the requested WBC type
+    fills TARGET_CELL_CANVAS_FILL (40%) of the smallest canvas dimension.
+    This produces a presentation-scale image where the cell appears at a
+    biologically meaningful size relative to the canvas.
+
+    Args:
+        wbc_type: The white blood cell type whose biological diameter to use.
+        image_size: Tuple of (height, width) in pixels.
+
+    Returns:
+        A RenderScale with um_per_px derived from the biological diameter
+        and target canvas fill fraction.
+
+    Raises:
+        ValueError: If image_size contains non-positive values.
+    """
+    if image_size[0] <= 0 or image_size[1] <= 0:
+        raise ValueError(f"image_size must be positive, got {image_size}")
+
+    min_dim = min(image_size)
+    diameter_um = WBC_DIAMETER_UM[wbc_type]
+    target_displayed_diameter_px = min_dim * TARGET_CELL_CANVAS_FILL
+    um_per_px = diameter_um / target_displayed_diameter_px
+
+    return RenderScale(um_per_px=um_per_px)

@@ -6,7 +6,7 @@ import numpy as np
 import numpy.typing as npt
 from skimage import draw  # type: ignore[reportUnknownVariableType]
 
-from cell_gen.types import RGBA, WBCType
+from cell_gen.types import RGBA, RenderScale, WBCType
 
 __all__: list[str] = ["render_perinuclear_hof"]
 
@@ -25,6 +25,7 @@ def render_perinuclear_hof(
     cytoplasm_mask: npt.NDArray[np.bool_],
     nucleus_mask: npt.NDArray[np.bool_],
     wbc_type: WBCType,
+    render_scale: RenderScale,
     rng: np.random.Generator,
 ) -> npt.NDArray[np.uint8]:
     """Render a perinuclear Hof (Golgi zone) on lymphocyte cytoplasm.
@@ -39,6 +40,7 @@ def render_perinuclear_hof(
         cytoplasm_mask: Boolean mask of the cytoplasm region.
         nucleus_mask: Boolean mask of the nucleus region.
         wbc_type: Type of white blood cell (only effective for lymphocytes).
+        render_scale: Render scale context for um-to-pixel conversions.
         rng: Random number generator.
 
     Returns:
@@ -65,10 +67,8 @@ def render_perinuclear_hof(
     ny, nx = nucleus_coords[boundary_idx]
 
     # Size in pixels
-    from cell_gen.config import MICROSCOPE_RESOLUTION_UM_PER_PX
-
     size_um = rng.uniform(_HOF_SIZE_UM_MIN, _HOF_SIZE_UM_MAX)
-    size_px = size_um / MICROSCOPE_RESOLUTION_UM_PER_PX
+    size_px = render_scale.to_px(size_um)
 
     # Position the Hof slightly outside the nucleus (push outward)
     ny_float = float(ny)

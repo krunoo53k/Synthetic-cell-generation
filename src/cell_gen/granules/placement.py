@@ -2,13 +2,18 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
+from typing import Final
 
 import numpy as np
 import numpy.typing as npt
 
+from cell_gen.config import CELL_RADIUS_UM
 from cell_gen.types import RenderScale, WBCType
 
 __all__: list[str] = ["GranulePosition", "GranuleType", "PlacementStrategy", "place_granules"]
+
+# Sparse placement near-nucleus radius in um — per IMPLEMENTATION_GUIDE §5.B
+_SPARSE_NEAR_NUCLEUS_RADIUS_UM: Final[float] = 5.0
 
 
 class GranuleType(Enum):
@@ -257,6 +262,7 @@ def _place_single_type(
                 radius_px,
                 granule_type,
                 nucleus_centre_px,
+                render_scale,
                 rng,
             )
         case PlacementStrategy.CLUMPED:
@@ -271,6 +277,7 @@ def _place_single_type(
                 placement_mask,
                 granule_type,
                 nucleus_centre_px,
+                render_scale,
                 rng,
             )
         case PlacementStrategy.OVER_NUCLEUS:
@@ -311,13 +318,14 @@ def _place_sparse(
     radius_px: float,
     granule_type: GranuleType,
     nucleus_centre_px: tuple[float, float],
+    render_scale: RenderScale,
     rng: np.random.Generator,
 ) -> list[GranulePosition]:
     """Place 70% of granules near nucleus, 30% anywhere."""
     near_count = int(count * 0.7)
     far_count = count - near_count
 
-    # Get pixels near nucleus (within 2x granule radius)
+    # Get pixels near nucleus (within biological near-nucleus radius)
     ny, nx = np.meshgrid(  # pyright: ignore[reportUnknownVariableType]
         np.arange(placement_mask.shape[0]),  # pyright: ignore[reportUnknownArgumentType]
         np.arange(placement_mask.shape[1]),  # pyright: ignore[reportUnknownArgumentType]
@@ -327,7 +335,8 @@ def _place_sparse(
         (nx - nucleus_centre_px[0]) ** 2  # pyright: ignore[reportUnknownArgumentType]
         + (ny - nucleus_centre_px[1]) ** 2
     )
-    near_mask = dist_from_centre < (radius_px * 10)
+    near_radius_px = render_scale.to_px(_SPARSE_NEAR_NUCLEUS_RADIUS_UM)
+    near_mask = dist_from_centre < near_radius_px
     near_pixels = np.argwhere(placement_mask & near_mask)
 
     positions: list[GranulePosition] = []
@@ -383,6 +392,7 @@ def _place_scattered(
     placement_mask: npt.NDArray[np.bool_],
     granule_type: GranuleType,
     nucleus_centre_px: tuple[float, float],
+    render_scale: RenderScale,
     rng: np.random.Generator,
 ) -> list[GranulePosition]:
     """Uniform random sample with peripheral skew for LGL."""
@@ -390,17 +400,15 @@ def _place_scattered(
     indices = rng.choice(len(valid_pixels), size=n, replace=False)
     selected = valid_pixels[indices]
 
-    # For LGL: skew toward periphery
-    from cell_gen.config import CELL_RADIUS_UM, MICROSCOPE_RESOLUTION_UM_PER_PX
+    # For LGL: skew toward periphery using biological cell radius
+    cell_radius_um = CELL_RADIUS_UM.get(WBCType.LYMPHOCYTE_LARGE, 8.0)
+    max_dist_px = render_scale.to_px(cell_radius_um)
 
     positions: list[GranulePosition] = []
     for y, x in selected:
         dist = np.sqrt((x - nucleus_centre_px[0]) ** 2 + (y - nucleus_centre_px[1]) ** 2)
-        max_dist = (
-            CELL_RADIUS_UM.get(WBCType.LYMPHOCYTE_LARGE, 8.0) / MICROSCOPE_RESOLUTION_UM_PER_PX
-        )
         # Skew: prefer positions > 60% of max distance
-        if dist < max_dist * 0.6 and rng.random() < 0.5:
+        if dist < max_dist_px * 0.6 and rng.random() < 0.5:
             continue  # reject near-centre positions
         positions.append(
             GranulePosition(x=float(x), y=float(y), radius=radius_px, granule_type=granule_type)
