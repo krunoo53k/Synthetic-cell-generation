@@ -151,7 +151,7 @@ def generate_blood_smear(
             x_end=x_end,
         )
 
-    # --- Step 3: Apply global microscopy effects to the full composite ---
+    # --- Step 4: Apply global microscopy effects to the full composite ---
 
     # Build combined masks for DoF
     combined_nucleus_mask = np.zeros((h, w), dtype=np.bool_)
@@ -356,6 +356,8 @@ def _reserve_cell_with_rejection(
                 cell_alpha.astype(np.float64),
             )
             return (cell[:cell_h_slice, :cell_w_slice].copy(), y_offset, y_end, x_offset, x_end)
+
+    return None
 
 
 def _alpha_over_region(

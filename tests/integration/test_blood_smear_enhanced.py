@@ -255,8 +255,6 @@ def test_wbc_is_composited_above_rbc_layer(monkeypatch: pytest.MonkeyPatch) -> N
     so RBC pixels could overwrite WBC pixels.
     """
     import cell_gen.composition.blood_smear as bs
-    from cell_gen.color.palette import RBC_BODY
-    from cell_gen.types import WBCType
 
     def fake_single_cell(**kwargs: object) -> np.ndarray:
         img = np.zeros((64, 64, 4), dtype=np.uint8)
