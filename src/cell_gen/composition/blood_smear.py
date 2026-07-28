@@ -5,6 +5,11 @@ import numpy.typing as npt
 from skimage import draw, transform  # type: ignore[reportUnknownVariableType]
 
 from cell_gen.color.palette import BACKGROUND
+from cell_gen.color.stain import (
+    apply_gaussian_noise,
+    apply_stain_precipitate,
+    apply_uneven_staining,
+)
 from cell_gen.composition.single_cell import generate_single_cell
 from cell_gen.config import (
     BLOOD_SMEAR_CANVAS_SIZE,
@@ -465,9 +470,7 @@ def _apply_gaussian_noise(
     rng: np.random.Generator,
 ) -> UInt8Array:
     """Apply stain colour noise for blood smear compositing."""
-    from cell_gen.color.stain import apply_gaussian_noise as _ao
-
-    return _ao(image=image, rng=rng)
+    return apply_gaussian_noise(image=image, rng=rng)
 
 
 def _apply_uneven_staining(
@@ -475,9 +478,7 @@ def _apply_uneven_staining(
     rng: np.random.Generator,
 ) -> UInt8Array:
     """Apply uneven staining for blood smear compositing."""
-    from cell_gen.color.stain import apply_uneven_staining as _ao
-
-    return _ao(image=image, rng=rng)
+    return apply_uneven_staining(image=image, rng=rng)
 
 
 def _apply_stain_precipitate(
@@ -486,6 +487,4 @@ def _apply_stain_precipitate(
     render_scale: RenderScale,
 ) -> UInt8Array:
     """Apply stain precipitate for blood smear compositing."""
-    from cell_gen.color.stain import apply_stain_precipitate as _ao
-
-    return _ao(image=image, rng=rng, render_scale=render_scale)
+    return apply_stain_precipitate(image=image, rng=rng, render_scale=render_scale)
