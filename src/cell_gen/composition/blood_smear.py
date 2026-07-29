@@ -91,7 +91,7 @@ def generate_blood_smear(
     occupied = np.zeros((h, w), dtype=np.float64)
 
     # Generate all cells first (they have transparent backgrounds)
-    all_cells: list[UInt8Array] = []
+    all_cells: list[tuple[UInt8Array, npt.NDArray[np.bool_], npt.NDArray[np.bool_]]] = []
     for wbc_type, count in cell_counts.items():
         for _ in range(count):
             # Use effective presentation scale for WBC generation on 256x256 offscreen canvas
@@ -99,25 +99,42 @@ def generate_blood_smear(
                 wbc_type=wbc_type,
                 image_size=(256, 256),
             )
-            cell = generate_single_cell(
+            cell, nucleus_mask, cytoplasm_mask = generate_single_cell(
                 wbc_type=wbc_type,
                 image_size=(256, 256),
                 render_scale=wbc_generation_scale,
                 rng=rng,
                 apply_microscopy=False,
+                return_masks=True,
             )
             # Resize to biological pixel diameter using physical scale
             diameter_um = WBC_DIAMETER_UM.get(wbc_type, 12.0)
             diameter_px = int(physical_scale.to_px(diameter_um))
-            cell = _resize_cell(cell, diameter_px)
+            # Compute cell alpha bbox once — masks must use the same crop window
+            # so the nucleus doesn't get inflated to fill the entire cell.
+            cell_alpha = cell[:, :, 3].astype(np.bool_)
+            cell_rows = np.any(cell_alpha, axis=1)
+            cell_cols = np.any(cell_alpha, axis=0)
+            y_min = int(np.argmax(cell_rows))
+            y_max = int(cell_alpha.shape[0] - np.argmax(cell_rows[::-1]))
+            x_min = int(np.argmax(cell_cols))
+            x_max = int(cell_alpha.shape[1] - np.argmax(cell_cols[::-1]))
+            cell_bbox = (y_min, y_max, x_min, x_max)
+            cell = _resize_cell(cell, diameter_px, cell_bbox)
+            nucleus_mask = _resize_mask(nucleus_mask, diameter_px, cell_bbox)
+            cytoplasm_mask = _resize_mask(cytoplasm_mask, diameter_px, cell_bbox)
             # Random rotation
             angle = float(rng.uniform(0, CELL_ROTATION_RANGE_DEG)) * np.pi / 180.0
             cell = _rotate_image(cell, angle)
-            all_cells.append(cell)
+            nucleus_mask = _rotate_mask(nucleus_mask, angle)
+            cytoplasm_mask = _rotate_mask(cytoplasm_mask, angle)
+            all_cells.append((cell, nucleus_mask, cytoplasm_mask))
 
     # --- Step 1: Reserve WBC positions (placement only, no compositing) ---
-    placed_wbcs: list[tuple[UInt8Array, int, int, int, int]] = []
-    for cell in all_cells:
+    placed_wbcs: list[
+        tuple[UInt8Array, npt.NDArray[np.bool_], npt.NDArray[np.bool_], int, int, int, int]
+    ] = []
+    for cell, nucleus_mask, cytoplasm_mask in all_cells:
         placement = _reserve_cell_with_rejection(
             cell=cell,
             occupied=occupied,
@@ -126,7 +143,10 @@ def generate_blood_smear(
             rng=rng,
         )
         if placement is not None:
-            placed_wbcs.append(placement)
+            cell_crop, y_off, y_end, x_off, x_end = placement
+            placed_wbcs.append(
+                (cell_crop, nucleus_mask, cytoplasm_mask, y_off, y_end, x_off, x_end)
+            )
 
     # --- Step 2: Generate and place RBCs (background layer, around WBCs) ---
     if rbc_count is None:
@@ -150,7 +170,18 @@ def generate_blood_smear(
         )
 
     # --- Step 3: Composite reserved WBCs on top of the RBC background ---
-    for cell_crop, y_off, y_end, x_off, x_end in placed_wbcs:
+    combined_nucleus_mask = np.zeros((h, w), dtype=np.bool_)
+    combined_cytoplasm_mask = np.zeros((h, w), dtype=np.bool_)
+
+    for (
+        cell_crop,
+        nucleus_mask_full,
+        cytoplasm_mask_full,
+        y_off,
+        y_end,
+        x_off,
+        x_end,
+    ) in placed_wbcs:
         _alpha_over_region(
             src=cell_crop.astype(np.float64),
             dst=image[y_off:y_end, x_off:x_end].astype(np.float64),
@@ -160,22 +191,18 @@ def generate_blood_smear(
             x_off=x_off,
             x_end=x_end,
         )
+        # Accumulate real per-cell masks into the combined mask canvas.
+        # Nucleus mask is unioned directly. Cytoplasm mask must not overwrite
+        # nucleus pixels of cells composited underneath (rejection sampling
+        # allows up to 20% overlap between WBCs).
+        combined_nucleus_mask[y_off:y_end, x_off:x_end] |= nucleus_mask_full
+        existing_nucleus_in_region = combined_nucleus_mask[y_off:y_end, x_off:x_end]
+        combined_cytoplasm_mask[y_off:y_end, x_off:x_end] |= (
+            cytoplasm_mask_full & ~existing_nucleus_in_region
+        )
 
-    # --- Step 4: Apply global microscopy effects to the full composite ---
-
-    # Build combined masks for DoF
-    combined_nucleus_mask = np.zeros((h, w), dtype=np.bool_)
-    combined_cytoplasm_mask = np.zeros((h, w), dtype=np.bool_)
-
-    # Approximate: cells with alpha > 0 are cell regions
-    cell_alpha = image[:, :, 3].astype(np.bool_)
-    combined_cytoplasm_mask[:] = cell_alpha
-
-    # Approximate nucleus as dark pixels within cell regions
-    cell_rgb = image[:, :, :3].astype(np.float64)
-    cell_gray = cell_rgb.mean(axis=2)
-    combined_nucleus_mask[:] = (cell_gray < 150) & cell_alpha
-
+    # Belt-and-suspenders: cytoplasm must not include nucleus pixels even if
+    # accumulation logic above missed an edge case (e.g. overlapping WBCs).
     cytoplasm_mask = combined_cytoplasm_mask & ~combined_nucleus_mask
 
     # Stain variation (SPEC §7.4)
@@ -402,7 +429,11 @@ def _alpha_over_region(
     image[y_off:y_end, x_off:x_end, 3] = np.clip(np.round(result_a * 255), 0, 255).astype(np.uint8)
 
 
-def _resize_cell(cell: UInt8Array, target_diameter_px: int) -> UInt8Array:
+def _resize_cell(
+    cell: UInt8Array,
+    target_diameter_px: int,
+    cell_bbox: tuple[int, int, int, int] | None = None,
+) -> UInt8Array:
     """Resize a WBC cell image to its biological pixel diameter.
 
     Cells are generated at 256x256 with the cell filling most of the
@@ -412,6 +443,10 @@ def _resize_cell(cell: UInt8Array, target_diameter_px: int) -> UInt8Array:
     Args:
         cell: RGBA cell image (H, W, 4) uint8.
         target_diameter_px: Target diameter in pixels.
+        cell_bbox: Optional (y_min, y_max, x_min, x_max) bounding box of
+            the cell's alpha content. If provided, used for cropping instead
+            of recomputing. This ensures masks resized with `_resize_mask`
+            use the same crop window as the cell image.
 
     Returns:
         Resized RGBA image centered in a transparent canvas of size
@@ -419,12 +454,15 @@ def _resize_cell(cell: UInt8Array, target_diameter_px: int) -> UInt8Array:
     """
     h, w = cell.shape[:2]
 
-    # Find the bounding box of non-transparent pixels
-    alpha = cell[:, :, 3].astype(np.bool_)
-    rows = np.any(alpha, axis=1)
-    cols = np.any(alpha, axis=0)
-    y_min, y_max = np.argmax(rows), h - np.argmax(rows[::-1])
-    x_min, x_max = np.argmax(cols), w - np.argmax(cols[::-1])
+    if cell_bbox is not None:
+        y_min, y_max, x_min, x_max = cell_bbox
+    else:
+        # Find the bounding box of non-transparent pixels
+        alpha = cell[:, :, 3].astype(np.bool_)
+        rows = np.any(alpha, axis=1)
+        cols = np.any(alpha, axis=0)
+        y_min, y_max = np.argmax(rows), h - np.argmax(rows[::-1])
+        x_min, x_max = np.argmax(cols), w - np.argmax(cols[::-1])
 
     # Crop to cell content
     cell_crop = cell[y_min:y_max, x_min:x_max]
@@ -448,6 +486,98 @@ def _resize_cell(cell: UInt8Array, target_diameter_px: int) -> UInt8Array:
     canvas[offset : offset + new_size, offset : offset + new_size] = resized
 
     return canvas
+
+
+def _resize_mask(
+    mask: npt.NDArray[np.bool_],
+    target_diameter_px: int,
+    cell_bbox: tuple[int, int, int, int] | None = None,
+) -> npt.NDArray[np.bool_]:
+    """Resize a boolean mask to its biological pixel diameter.
+
+    Mirrors _resize_cell's cropping and centering logic but uses
+    nearest-neighbour interpolation (no anti-aliasing) since the
+    mask is boolean. When cell_bbox is provided, uses the same crop
+    window as the cell image to prevent the mask from being inflated
+    to fill the entire cell (e.g. nucleus mask staying proportional
+    to the actual nucleus, not the cell diameter).
+
+    Args:
+        mask: Boolean mask array (H, W).
+        target_diameter_px: Target diameter in pixels.
+        cell_bbox: Optional (y_min, y_max, x_min, x_max) bounding box of
+            the cell's alpha content. If provided, used for cropping instead
+            of recomputing from the mask's own True pixels.
+
+    Returns:
+        Resized boolean mask centered in a canvas of size
+        (target_diameter_px * 2, target_diameter_px * 2).
+    """
+    h, w = mask.shape
+
+    if cell_bbox is not None:
+        y_min, y_max, x_min, x_max = cell_bbox
+    else:
+        # Find the bounding box of True pixels
+        rows = np.any(mask, axis=1)
+        cols = np.any(mask, axis=0)
+        y_min, y_max = np.argmax(rows), h - np.argmax(rows[::-1])
+        x_min, x_max = np.argmax(cols), w - np.argmax(cols[::-1])
+
+    # Crop to content
+    mask_crop = mask[y_min:y_max, x_min:x_max]
+
+    # Handle empty crop (e.g. all-False mask)
+    if mask_crop.size == 0:
+        new_size = max(target_diameter_px, 4)
+        canvas_size = new_size * 2
+        return np.zeros((canvas_size, canvas_size), dtype=np.bool_)
+
+    # Resize with nearest-neighbour (order=0)
+    new_size = max(target_diameter_px, 4)
+    resized = transform.resize(  # type: ignore[assignment]
+        mask_crop.astype(np.float64),
+        (new_size, new_size),
+        order=0,
+        mode="constant",
+        cval=0,
+        anti_aliasing=False,
+    )
+    resized_bool = resized > 0.5
+
+    # Center in a larger canvas for rotation margin
+    canvas_size = new_size * 2
+    canvas = np.zeros((canvas_size, canvas_size), dtype=np.bool_)
+    offset = (canvas_size - new_size) // 2
+    canvas[offset : offset + new_size, offset : offset + new_size] = resized_bool
+
+    return canvas
+
+
+def _rotate_mask(
+    mask: npt.NDArray[np.bool_],
+    angle: float,
+) -> npt.NDArray[np.bool_]:
+    """Rotate a boolean mask by a given angle in radians.
+
+    Uses scipy.ndimage.rotate with nearest-neighbour interpolation
+    (order=0) and re-thresholds at 0.5 to re-binarize.
+
+    Args:
+        mask: Boolean mask array (H, W).
+        angle: Rotation angle in radians (counter-clockwise).
+
+    Returns:
+        Rotated boolean mask (same shape as input).
+    """
+    from scipy.ndimage import rotate  # type: ignore[import-not-found]
+
+    angle_deg = np.degrees(angle)
+
+    rotated = rotate(
+        mask.astype(np.float64), angle_deg, reshape=False, order=0, mode="constant", cval=0
+    )
+    return rotated > 0.5
 
 
 def _rotate_image(

@@ -47,7 +47,8 @@ def generate_single_cell(
     render_scale: RenderScale | None = None,
     rng: np.random.Generator | None = None,
     apply_microscopy: bool = True,
-) -> UInt8Array:
+    return_masks: bool = False,
+) -> UInt8Array | tuple[UInt8Array, npt.NDArray[np.bool_], npt.NDArray[np.bool_]]:
     """Generate a synthetic single-cell image.
 
     Full pipeline: cell boundary -> nucleus -> chromatin -> cytoplasm ->
@@ -76,12 +77,27 @@ def generate_single_cell(
             illumination, and optical artifacts. Set False when the cell
             will be composited into a blood smear where global effects
             should be applied to the full composite instead.
+        return_masks: If True, also return the nucleus and cytoplasm masks
+            alongside the image. Useful for downstream compositing where
+            per-cell region masks are needed (e.g. blood smear DoF).
 
     Returns:
-        RGBA image array (uint8, shape=(height, width, 4)).
+        When ``return_masks=False``: RGBA image array (uint8, shape=(height, width, 4)).
+        When ``return_masks=True``: Tuple of (image, nucleus_mask, cytoplasm_mask) where
+            nucleus_mask and cytoplasm_mask are boolean arrays (same spatial shape as image).
+
+    Raises:
+        ValueError: If apply_microscopy=True and return_masks=True (masks are not
+            meaningful when microscopy compositing has been applied).
     """
     if rng is None:
         rng = np.random.default_rng(42)
+
+    if apply_microscopy and return_masks:
+        raise ValueError(
+            "apply_microscopy=True and return_masks=True are mutually exclusive: "
+            "microscopy compositing (e.g. background blending) invalidates per-cell masks."
+        )
 
     h, w = image_size
 
@@ -304,6 +320,9 @@ def generate_single_cell(
     alpha = image[:, :, 3].astype(np.float64)
     alpha = gaussian_filter(alpha, sigma=1.0)
     image[:, :, 3] = np.clip(np.round(alpha), 0, 255).astype(np.uint8)
+
+    if return_masks:
+        return image, nucleus_mask, cytoplasm_mask
 
     return image
 

@@ -256,10 +256,15 @@ def test_wbc_is_composited_above_rbc_layer(monkeypatch: pytest.MonkeyPatch) -> N
     """
     import cell_gen.composition.blood_smear as bs
 
-    def fake_single_cell(**kwargs: object) -> np.ndarray:
+    def fake_single_cell(**kwargs: object) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         img = np.zeros((64, 64, 4), dtype=np.uint8)
         img[16:48, 16:48] = (255, 0, 255, 255)
-        return img
+        nucleus = np.zeros((64, 64), dtype=np.bool_)
+        nucleus[24:40, 24:40] = True
+        cytoplasm = np.zeros((64, 64), dtype=np.bool_)
+        cytoplasm[16:48, 16:48] = True
+        cytoplasm[24:40, 24:40] = False
+        return img, nucleus, cytoplasm
 
     def identity_image(image: np.ndarray, *args: object, **kwargs: object) -> np.ndarray:
         return image
@@ -275,8 +280,10 @@ def test_wbc_is_composited_above_rbc_layer(monkeypatch: pytest.MonkeyPatch) -> N
         occupied[:] = 1.0
 
     monkeypatch.setattr(bs, "generate_single_cell", fake_single_cell)
-    monkeypatch.setattr(bs, "_resize_cell", lambda cell, target_diameter_px: cell)
+    monkeypatch.setattr(bs, "_resize_cell", lambda cell, target_diameter_px, cell_bbox=None: cell)
     monkeypatch.setattr(bs, "_rotate_image", lambda image, angle: image)
+    monkeypatch.setattr(bs, "_resize_mask", lambda mask, target_diameter_px, cell_bbox=None: mask)
+    monkeypatch.setattr(bs, "_rotate_mask", lambda mask, angle: mask)
     monkeypatch.setattr(bs, "_place_rbc_layer", fake_rbc_layer)
 
     monkeypatch.setattr(bs, "_apply_gaussian_noise", identity_image)
