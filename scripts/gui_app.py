@@ -120,6 +120,7 @@ def generate_smear(
     wbc_lymphocyte_large: int,
     wbc_band_neutrophil: int,
     rbc_count: int,
+    auto_rbc: bool,
 ) -> tuple[Image.Image, str]:
     """Generate a full blood smear with explicit cell counts."""
     cell_counts: dict[WBCType, int] = {
@@ -135,13 +136,15 @@ def generate_smear(
     # Filter out zero counts
     cell_counts = {k: v for k, v in cell_counts.items() if v > 0}
 
+    effective_rbc_count: int | None = None if auto_rbc else int(rbc_count)
+
     rng = np.random.default_rng(seed)
 
     t0 = time.time()
     img = generate_blood_smear(
         image_size=(canvas_size, canvas_size),
         cell_counts=cell_counts if cell_counts else None,
-        rbc_count=rbc_count,
+        rbc_count=effective_rbc_count,
         rng=rng,
     )
     elapsed = time.time() - t0
@@ -151,9 +154,10 @@ def generate_smear(
     filepath = OUTPUT_DIR / filename
     pil_img.save(filepath)
 
-    total_cells = sum(cell_counts.values()) + rbc_count
+    total_cells = sum(cell_counts.values())
+    rbc_label = "auto" if auto_rbc else str(rbc_count)
     return pil_img, (
-        f"Saved to {filepath} ({elapsed:.1f}s) | {total_cells} total cells ({rbc_count} RBCs)"
+        f"Saved to {filepath} ({elapsed:.1f}s) | {total_cells} WBCs ({rbc_label} RBCs)"
     )
 
 
@@ -274,12 +278,16 @@ math-based techniques.
                         )
 
                     gr.Markdown("### RBC Count")
+                    auto_rbc = gr.Checkbox(
+                        value=True,
+                        label="Auto RBC Count (random 200-500)",
+                    )
                     rbc_slider = gr.Slider(
                         minimum=0,
                         maximum=2000,
                         value=_DEFAULT_RBC_COUNT,
                         step=10,
-                        label="Red Blood Cells",
+                        label="Red Blood Cells (used when Auto is disabled)",
                     )
 
                     smear_btn = gr.Button("Generate Smear", variant="primary")
@@ -300,6 +308,7 @@ math-based techniques.
                     wbc_sliders[WBCType.LYMPHOCYTE_LARGE],
                     wbc_sliders[WBCType.BAND_NEUTROPHIL],
                     rbc_slider,
+                    auto_rbc,
                 ],
                 outputs=[smear_output, smear_info],
             )
