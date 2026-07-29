@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 import numpy.typing as npt
-from skimage import draw, transform  # type: ignore[reportUnknownVariableType]
+from skimage import transform  # type: ignore[reportUnknownVariableType]
 
 from cell_gen.color.palette import BACKGROUND
 from cell_gen.color.stain import (
@@ -236,74 +236,64 @@ def _place_rbc_layer(
         radius = diameter / 2.0
 
         placed = False
+
         for _attempt in range(20):
-            # Random position (centre of RBC)
             cx = float(rng.uniform(radius, w - radius))
             cy = float(rng.uniform(radius, h - radius))
-
-            # Random rotation
             angle = float(rng.uniform(0, rotation_range_deg)) * np.pi / 180.0
 
-            # Generate RBC boundary
             boundary = generate_rbc_boundary(diameter, rng)
-            # Apply rotation
-            cos_a = np.cos(angle)
-            sin_a = np.sin(angle)
-            rotated = np.empty_like(boundary)
-            rotated[:, 0] = boundary[:, 0] * cos_a - boundary[:, 1] * sin_a
-            rotated[:, 1] = boundary[:, 0] * sin_a + boundary[:, 1] * cos_a
-            # Offset to position
-            rotated[:, 0] += cx
-            rotated[:, 1] += cy
 
-            # Fast bounding-box overlap check first
-            x_min, x_max = int(rotated[:, 0].min()), int(rotated[:, 0].max())
-            y_min, y_max = int(rotated[:, 1].min()), int(rotated[:, 1].max())
-            x_min = max(0, x_min)
-            x_max = min(w, x_max + 1)
-            y_min = max(0, y_min)
-            y_max = min(h, y_max + 1)
+            tile, sy_min, sy_max, sx_min, sx_max = render_rbc_small(
+                boundary,
+                rotation_angle=angle,
+                position=(int(cx), int(cy)),
+            )
 
-            bbox_area = (x_max - x_min) * (y_max - y_min)
-            if bbox_area == 0:
-                continue
-            occupied_in_bbox = np.sum(occupied[y_min:y_max, x_min:x_max] > 0)
-            # Require at least 30% of bbox to be occupied for rejection
-            if occupied_in_bbox / bbox_area > max_overlap * 0.3:
+            # Clamp tile to canvas bounds.
+            dst_y0 = max(0, sy_min)
+            dst_x0 = max(0, sx_min)
+            dst_y1 = min(h, sy_max)
+            dst_x1 = min(w, sx_max)
+
+            if dst_y1 <= dst_y0 or dst_x1 <= dst_x0:
                 continue
 
-            # Full polygon overlap check
-            rr, cc = draw.polygon(rotated[:, 1], rotated[:, 0], shape=(h, w))  # type: ignore[reportUnknownMemberType]
-            rbc_mask_pixels = len(rr)
+            src_y0 = dst_y0 - sy_min
+            src_x0 = dst_x0 - sx_min
+            src_y1 = src_y0 + (dst_y1 - dst_y0)
+            src_x1 = src_x0 + (dst_x1 - dst_x0)
 
-            if rbc_mask_pixels == 0:
+            tile_crop = tile[src_y0:src_y1, src_x0:src_x1]
+
+            if tile_crop.shape[0] != dst_y1 - dst_y0 or tile_crop.shape[1] != dst_x1 - dst_x0:
                 continue
-            overlap_pixels = int(np.sum(occupied[rr, cc] > 0))
-            overlap_fraction = overlap_pixels / rbc_mask_pixels
+
+            tile_alpha = tile_crop[:, :, 3] > 0
+            tile_area = int(np.count_nonzero(tile_alpha))
+
+            if tile_area == 0:
+                continue
+
+            overlap_pixels = int(np.sum((occupied[dst_y0:dst_y1, dst_x0:dst_x1] > 0) & tile_alpha))
+            overlap_fraction = overlap_pixels / tile_area
 
             if overlap_fraction <= max_overlap:
-                # Update occupied mask
-                occupied[rr, cc] = np.maximum(occupied[rr, cc], 1.0)
-
-                # Render RBC on small canvas (pass unrotated boundary + angle)
-                rbc_small, sy_min, sy_max, sx_min, sx_max = render_rbc_small(
-                    boundary, rotation_angle=angle, position=(int(cx), int(cy))
-                )
-
-                # Skip degenerate tiles
-                if rbc_small.shape[0] <= 0 or rbc_small.shape[1] <= 0:
-                    continue
-
-                # Alpha-over compositing: small RBC onto main image
                 _alpha_over_region(
-                    src=rbc_small.astype(np.float64),
-                    dst=image[sy_min:sy_max, sx_min:sx_max].astype(np.float64),
+                    src=tile_crop.astype(np.float64),
+                    dst=image[dst_y0:dst_y1, dst_x0:dst_x1].astype(np.float64),
                     image=image,
-                    y_off=sy_min,
-                    y_end=sy_max,
-                    x_off=sx_min,
-                    x_end=sx_max,
+                    y_off=dst_y0,
+                    y_end=dst_y1,
+                    x_off=dst_x0,
+                    x_end=dst_x1,
                 )
+
+                occupied[dst_y0:dst_y1, dst_x0:dst_x1] = np.maximum(
+                    occupied[dst_y0:dst_y1, dst_x0:dst_x1],
+                    tile_alpha.astype(np.float64),
+                )
+
                 placed = True
                 break
 
