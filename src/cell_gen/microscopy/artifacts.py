@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Final
+
 import numpy as np
 import numpy.typing as npt
 from scipy.ndimage import convolve, gaussian_filter  # type: ignore[import-untyped]
@@ -16,9 +18,11 @@ from cell_gen.config import (
     DUST_SCRATCH_SIZE_MAX_PX,
     DUST_SCRATCH_SIZE_MIN_PX,
     RESOLUTION_LIMIT_SIGMA,
-    SPHERICAL_ABERRATION_EDGE_FACTOR,
 )
 from cell_gen.types import UInt8Array
+
+_SPHERICAL_ABERRATION_CENTER_SIGMA: Final[float] = 0.3
+_SPHERICAL_ABERRATION_EDGE_SIGMA: Final[float] = 1.2
 
 __all__: list[str] = [
     "apply_artifacts",
@@ -109,21 +113,32 @@ def apply_chromatic_aberration(
 
 def apply_spherical_aberration(
     image: UInt8Array,
-    centre_sigma: float = 0.3,
-    edge_factor: float = SPHERICAL_ABERRATION_EDGE_FACTOR,
+    centre_sigma: float | None = None,
+    edge_sigma: float | None = None,
 ) -> UInt8Array:
     """Apply spherical aberration: increasing blur toward image edges.
 
-    Per SPEC §8.4: sigma_edge = sigma_centre x (1 + d_from_centre x 0.02).
+    Per SPEC §8.4: quadratic radial model where sigma increases with the
+    square of normalised distance from image centre.
 
     Args:
         image: RGBA image array (H, W, 4) uint8.
-        centre_sigma: Base blur sigma at image centre.
-        edge_factor: Multiplier for distance-based sigma increase.
+        centre_sigma: Base blur sigma at image centre. Defaults to
+            _SPHERICAL_ABERRATION_CENTER_SIGMA.
+        edge_sigma: Blur sigma at image edges. Defaults to
+            _SPHERICAL_ABERRATION_EDGE_SIGMA.
 
     Returns:
         RGBA image with spherical aberration applied (uint8).
     """
+    if centre_sigma is None:
+        centre_sigma = _SPHERICAL_ABERRATION_CENTER_SIGMA
+    if edge_sigma is None:
+        edge_sigma = _SPHERICAL_ABERRATION_EDGE_SIGMA
+
+    if edge_sigma <= centre_sigma:
+        return image.copy()
+
     h, w = image.shape[:2]
     cx, cy = w / 2, h / 2
 
@@ -133,22 +148,19 @@ def apply_spherical_aberration(
     max_dist = np.sqrt(cx**2 + cy**2)
     normalised_dist = dist / max(max_dist, 1.0)
 
-    sigma_map = centre_sigma * (1.0 + normalised_dist * edge_factor)
+    sigma_map = centre_sigma + (edge_sigma - centre_sigma) * normalised_dist**2
 
-    # Normalize to [0, 1] blend factor for scipy compatibility
-    max_sigma = sigma_map.max()
-    blend = sigma_map / max(max_sigma, 1e-6)
+    blend = (sigma_map - centre_sigma) / (edge_sigma - centre_sigma)
     blend = np.clip(blend, 0.0, 1.0)
 
-    # Apply max blur to RGB channels
     blurred = np.empty_like(image)
     for ch in range(3):
         blurred[:, :, ch] = gaussian_filter(
-            image[:, :, ch].astype(np.float64), sigma=float(max_sigma)
+            image[:, :, ch].astype(np.float64),
+            sigma=edge_sigma,
         ).astype(np.uint8)
     blurred[:, :, 3] = image[:, :, 3]
 
-    # Blend original with blurred based on sigma map
     blend_3 = blend[:, :, np.newaxis]
     result = (
         (1.0 - blend_3) * image.astype(np.float64) + blend_3 * blurred.astype(np.float64)

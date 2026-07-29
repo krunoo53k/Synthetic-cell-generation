@@ -481,3 +481,115 @@ def test_dof_preserves_alpha(rng: np.random.Generator) -> None:
     assert np.array_equal(result[:, :, 3], image[:, :, 3]), (
         "Alpha channel should be identical before and after DoF blur"
     )
+
+
+def test_spherical_aberration_edges_blurrier_than_centre(
+    rng: np.random.Generator,
+) -> None:
+    """Edge regions are blurrier than centre after spherical aberration.
+
+    Creates a high-frequency image with checkerboard texture, applies
+    spherical aberration, and verifies that edge regions retain less
+    high-frequency content (lower Laplacian variance) than the centre.
+    """
+    h, w = 128, 128
+    image = np.zeros((h, w, 4), dtype=np.uint8)
+
+    # High-frequency checkerboard pattern
+    for dy in range(h):
+        for dx in range(w):
+            val = 255 if ((dy // 2 + dx // 2) % 2 == 0) else 0
+            image[dy, dx, 0] = val
+            image[dy, dx, 1] = val
+            image[dy, dx, 2] = val
+
+    result = apply_spherical_aberration(image=image)
+
+    # Centre region: middle 50%
+    h2, w2 = h // 4, w // 4
+    centre_mask = np.zeros((h, w), dtype=bool)
+    centre_mask[h2 : h - h2, w2 : w - w2] = True
+
+    # Edge region: outermost 16 pixels on each side
+    edge_mask = np.zeros((h, w), dtype=bool)
+    edge_mask[:16, :] = True
+    edge_mask[-16:, :] = True
+    edge_mask[:, :16] = True
+    edge_mask[:, -16:] = True
+
+    centre_blur = _compute_laplacian_variance_on_mask(result, centre_mask)
+    edge_blur = _compute_laplacian_variance_on_mask(result, edge_mask)
+
+    assert edge_blur < centre_blur, (
+        f"Edge Laplacian variance ({edge_blur:.2f}) should be lower than "
+        f"centre ({centre_blur:.2f}) — edges should be blurrier"
+    )
+
+
+def test_spherical_aberration_preserves_alpha(
+    rng: np.random.Generator,
+) -> None:
+    """Alpha channel is unchanged after spherical aberration.
+
+    Creates an RGBA image with non-uniform alpha values, applies
+    spherical aberration, and verifies that the alpha channel is
+    identical to the input.
+    """
+    h, w = 128, 128
+    image = np.zeros((h, w, 4), dtype=np.uint8)
+
+    # Non-uniform alpha: gradient from 30 to 250
+    image[:, :, 3] = np.linspace(30, 250, w, dtype=np.uint8)[:, np.newaxis]
+    image[:, :, 0] = 100
+    image[:, :, 1] = 150
+    image[:, :, 2] = 200
+
+    result = apply_spherical_aberration(image=image)
+
+    assert np.array_equal(result[:, :, 3], image[:, :, 3]), (
+        "Alpha channel should be unchanged after spherical aberration"
+    )
+
+
+def test_spherical_aberration_uniform_image_changes_little(
+    rng: np.random.Generator,
+) -> None:
+    """Uniform grey image remains nearly uniform after spherical aberration.
+
+    Applying blur to a uniform image should produce an almost identical
+    image since there are no edges to blend.
+    """
+    h, w = 128, 128
+    image = np.full((h, w, 4), [128, 128, 128, 255], dtype=np.uint8)
+
+    result = apply_spherical_aberration(image=image)
+
+    max_diff = int(np.abs(result.astype(np.int16) - image.astype(np.int16)).max())
+    assert max_diff <= 2, f"Uniform image should change very little. Max diff = {max_diff}"
+
+
+def test_spherical_aberration_no_crash_when_edge_equals_center(
+    rng: np.random.Generator,
+) -> None:
+    """Function returns safely when edge sigma equals centre sigma.
+
+    When edge_sigma <= centre_sigma the guard clause should return a copy
+    of the input image with the same shape and dtype.
+    """
+    h, w = 64, 64
+    image = np.zeros((h, w, 4), dtype=np.uint8)
+    image[:, :, 0] = 100
+    image[:, :, 1] = 150
+    image[:, :, 2] = 200
+
+    result = apply_spherical_aberration(
+        image=image,
+        centre_sigma=1.2,
+        edge_sigma=1.2,
+    )
+
+    assert result.shape == image.shape, f"Expected shape {image.shape}, got {result.shape}"
+    assert result.dtype == image.dtype, f"Expected dtype {image.dtype}, got {result.dtype}"
+    assert np.array_equal(result, image), (
+        "When edge_sigma == centre_sigma, output should equal input"
+    )
