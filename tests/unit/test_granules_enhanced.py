@@ -328,6 +328,93 @@ class TestGranuleRenderingEffects:
         changed = np.any(nucleus_pixels != 128)
         assert changed, "No nucleus pixels modified by basophil granule"
 
+    def test_basophil_granules_obscure_nucleus_coloured_region(self) -> None:
+        """Basophil granules should mostly obscure a nucleus-coloured region.
+
+        Per SPEC §5.1, basophil granules may obscure the nucleus. Renders
+        multiple basophil granules over a nucleus-coloured central region and
+        asserts that a high fraction of nucleus pixels are no longer the
+        original nucleus colour.
+        """
+        rng = np.random.default_rng(42)
+        image = np.zeros((128, 128, 4), dtype=np.uint8)
+        image[:, :, 0] = 128
+        image[:, :, 1] = 128
+        image[:, :, 2] = 128
+        image[:, :, 3] = 255
+        # Fill central region with basophil nucleus colour (deep purple).
+        nucleus_colour = (80, 40, 100)
+        yy, xx = np.ogrid[:128, :128]
+        nucleus_mask = (yy - 64) ** 2 + (xx - 64) ** 2 <= 40**2
+        image[nucleus_mask, 0] = nucleus_colour[0]
+        image[nucleus_mask, 1] = nucleus_colour[1]
+        image[nucleus_mask, 2] = nucleus_colour[2]
+
+        granules: list[GranulePosition] = []
+        for _ in range(100):
+            gx = 64.0 + rng.uniform(-35, 35)
+            gy = 64.0 + rng.uniform(-35, 35)
+            granules.append(
+                GranulePosition(
+                    x=gx,
+                    y=gy,
+                    radius=6.0 + rng.uniform(-1.5, 1.5),
+                    granule_type=GranuleType.BASOPHIL,
+                )
+            )
+
+        result = render_granules(image, granules, WBCType.BASOPHIL, rng, nucleus_mask=nucleus_mask)
+        nucleus_pixels = result[nucleus_mask, :3]
+        fraction_changed = np.mean(np.any(nucleus_pixels != nucleus_colour, axis=1))
+        assert fraction_changed > 0.7, (
+            f"Basophil granules only obscured {fraction_changed:.1%} of nucleus pixels"
+        )
+
+    def test_basophil_granules_have_no_highlight_or_glow(self) -> None:
+        """Basophil granules should have no highlight or glow effects.
+
+        Per SPEC §5.1 and §5.3, basophil granules are matte: no highlight,
+        no glow. Only a subtle shadow is allowed. Renders a basophil granule
+        on a grey background and verifies that no pixels in the upper-left
+        (highlight region) are brighter than the granule base, and that no
+        pixels outside the granule circle are tinted with the granule colour.
+        """
+        rng = np.random.default_rng(42)
+        image = np.zeros((64, 64, 4), dtype=np.uint8)
+        image[:, :, 0] = 128
+        image[:, :, 1] = 128
+        image[:, :, 2] = 128
+        image[:, :, 3] = 255
+        granule = GranulePosition(x=32.0, y=32.0, radius=5.0, granule_type=GranuleType.BASOPHIL)
+        result = render_granules(image, [granule], WBCType.BASOPHIL, rng)
+
+        cx, cy = 32, 32
+        granule_radius = 5
+
+        # Check no highlight: upper-left quadrant pixels should not be brighter
+        # than the granule base colour. Basophil colour is (20, 25, 80).
+        # Highlight would add white, making channels closer to 255.
+        upper_left = result[cy - 2 : cy + 2, cx - 2 : cx + 2, :3].astype(np.float64)
+        # If highlight were present, at least one channel would be significantly
+        # brighter than the basophil base. Check that no channel exceeds base + 15.
+        basophil_base = np.array([20, 25, 80], dtype=np.float64)
+        max_channel = upper_left.max(axis=(0, 1))
+        assert np.all(max_channel <= basophil_base + 15), (
+            f"Highlight detected: upper-left max channels {max_channel} exceed base+15"
+        )
+
+        # Check no glow: pixels just outside the granule circle should remain
+        # at the grey background value (128, 128, 128).
+        glow_radius = int(granule_radius * 1.6)
+        yy, xx = np.ogrid[:64, :64]
+        dist = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2)
+        outside_granule = (dist > granule_radius) & (dist <= glow_radius)
+        outside_pixels = result[outside_granule, :3]
+        if outside_pixels.size > 0:
+            assert np.all(outside_pixels == 128), (
+                f"Glow detected: {np.sum(outside_pixels != 128)} pixels outside granule changed"
+            )
+
     def test_neutrophil_secondary_is_noise_overlay(self) -> None:
         """Neutrophil secondary should be a noise overlay, not individual circles."""
         rng = np.random.default_rng(42)

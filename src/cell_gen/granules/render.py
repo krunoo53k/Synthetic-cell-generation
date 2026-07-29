@@ -31,6 +31,10 @@ _EFFECTS: Final[dict[GranuleType, tuple[bool, bool, bool]]] = {
     GranuleType.AZUROPHILIC: (True, True, False),  # shadow + highlight
 }
 
+# Basophil granule opacity — per SPEC §5.1 basophil granules may obscure
+# the nucleus, so they must be rendered with high opacity.
+_BASOPHIL_GRANULE_ALPHA: Final[float] = 0.9
+
 # Highlight parameters per SPEC section 5.3 — refractile granules have a
 # white/light highlight at ~10 o'clock, ~30% of granule diameter,
 # opacity 0.3-0.5.
@@ -82,8 +86,8 @@ def render_granules(
         if mode == "noise_overlay":
             _render_noise_overlay(result, granule_positions, base_color, rng)
         else:
-            # Basophil granules are semi-transparent for natural layering
-            granule_alpha = 0.4 if granule_type == GranuleType.BASOPHIL else 1.0
+            # Basophil granules use high opacity to obscure the nucleus
+            granule_alpha = _BASOPHIL_GRANULE_ALPHA if granule_type == GranuleType.BASOPHIL else 1.0
             for pos in granule_positions:
                 variation = rng.uniform(-0.15, 0.15)
                 color = (
@@ -135,8 +139,9 @@ def _render_circle(
         color: RGB colour for the granule.
         nucleus_mask: Boolean mask of the nucleus region.
             Non-basophil granules skip nucleus pixels.
-        alpha: Opacity of the granule (0-1). Basophil granules use 0.75
-            for natural layering; other granules use 1.0 (opaque).
+        alpha: Opacity of the granule (0-1). Basophil granules use
+            _BASOPHIL_GRANULE_ALPHA (0.9) to obscure the nucleus; other
+            granules use 1.0 (opaque).
     """
     rr, cc = draw.disk((int(pos.y), int(pos.x)), radius, shape=image.shape[:2])  # type: ignore[reportUnknownMemberType]
 
