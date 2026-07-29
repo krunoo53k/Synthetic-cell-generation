@@ -3,7 +3,6 @@ from __future__ import annotations
 import numpy as np
 import numpy.typing as npt
 from scipy.ndimage import binary_dilation, binary_erosion  # type: ignore[import-not-found]
-from skimage import draw  # type: ignore[reportUnknownVariableType]
 
 from cell_gen.config import (
     BAND_ARC_RADIUS_FRACTION,
@@ -16,8 +15,14 @@ from cell_gen.config import (
     BILOBED_LOBE_OFFSET_FRACTION,
     LYMPHOCYTE_LARGE_PERTURBATION,
     LYMPHOCYTE_PERTURBATION,
-    MONOCYTE_INDENTATION_CANVAS_SIZE,
+    MONOCYTE_INDENT_DEPTH_MAX,
+    MONOCYTE_INDENT_DEPTH_MIN,
+    MONOCYTE_INDENT_WIDTH_RAD,
     MONOCYTE_NUCLEAR_PERTURBATION,
+    MONOCYTE_SECONDARY_INDENT_DEPTH_MAX,
+    MONOCYTE_SECONDARY_INDENT_DEPTH_MIN,
+    MONOCYTE_SECONDARY_INDENT_PROBABILITY,
+    MONOCYTE_SECONDARY_INDENT_WIDTH_RAD,
     NC_RATIO,
     NEUTROPHIL_ARC_SPAN_MAX_DEG,
     NEUTROPHIL_ARC_SPAN_MIN_DEG,
@@ -273,11 +278,15 @@ def _apply_monocyte_indentation(
     boundary: npt.NDArray[np.float64],
     rng: np.random.Generator,
 ) -> npt.NDArray[np.float64]:
-    """Apply directional erosion to create the kidney-bean cleft.
+    """Apply a smooth Gaussian indentation to the monocyte nucleus boundary.
 
-    Uses morphological operations on the filled polygon mask to erode
-    one side more than the other, producing the characteristic
-    kidney-bean / horseshoe shape described in SPEC §3.1.
+    Uses a polar-coordinate model to create the characteristic kidney-bean
+    or horseshoe indentation described in SPEC §3.1. Points are converted
+    to polar coordinates around the centroid, a Gaussian dip is applied
+    at a random angle, and the result is converted back to Cartesian.
+
+    An optional secondary smaller indentation may be applied with
+    probability MONOCYTE_SECONDARY_INDENT_PROBABILITY.
 
     Args:
         boundary: (N, 2) array of nucleus boundary points.
@@ -286,66 +295,55 @@ def _apply_monocyte_indentation(
     Returns:
         New (N, 2) array with indented boundary.
     """
+    # Step 1: Center the boundary around its centroid
+    cx = float(boundary[:, 0].mean())
+    cy = float(boundary[:, 1].mean())
+    centered = boundary - np.array([cx, cy])
 
-    # Compute bounding box and create a mask
-    x_min, x_max = boundary[:, 0].min(), boundary[:, 0].max()
-    y_min, y_max = boundary[:, 1].min(), boundary[:, 1].max()
-    cx = (x_min + x_max) / 2
-    cy = (y_min + y_max) / 2
+    # Step 2: Convert to polar coordinates
+    x = centered[:, 0]
+    y = centered[:, 1]
+    r = np.sqrt(x**2 + y**2)
+    theta = np.arctan2(y, x)
 
-    # Determine which side to erode (random direction)
-    indent_angle = rng.uniform(0, 2 * np.pi)
-    cos_a = np.cos(indent_angle)
-    sin_a = np.sin(indent_angle)
+    # Step 3: Choose a random indentation angle
+    indent_angle: float = float(rng.uniform(0, 2 * np.pi))  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType]
 
-    # Project points onto the indent direction
-    projections = (boundary[:, 0] - cx) * cos_a + (boundary[:, 1] - cy) * sin_a
-    _indent_side = projections > projections.max() * 0.3
+    # Step 4: Apply smooth Gaussian angular indentation
+    angle_diff = np.arctan2(np.sin(theta - indent_angle), np.cos(theta - indent_angle))
+    indent_profile = np.exp(-(angle_diff**2) / (2 * MONOCYTE_INDENT_WIDTH_RAD**2))
+    indent_depth = float(  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType]
+        rng.uniform(MONOCYTE_INDENT_DEPTH_MIN, MONOCYTE_INDENT_DEPTH_MAX)
+    )
+    r = r * (1.0 - indent_depth * indent_profile)
 
-    # Create filled mask for morphological ops
-    h, w = MONOCYTE_INDENTATION_CANVAS_SIZE, MONOCYTE_INDENTATION_CANVAS_SIZE
-    scale_x = (x_max - x_min) / (w - 1) if w > 1 else 1
-    scale_y = (y_max - y_min) / (h - 1) if h > 1 else 1
-    mask = np.zeros((h, w), dtype=np.bool_)
+    # Step 5: Optionally apply a secondary smaller indentation
+    if rng.random() < MONOCYTE_SECONDARY_INDENT_PROBABILITY:
+        secondary_angle: float = float(  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType]
+            rng.uniform(0, 2 * np.pi)
+        )
+        secondary_angle_diff = np.arctan2(
+            np.sin(theta - secondary_angle), np.cos(theta - secondary_angle)
+        )
+        secondary_profile = np.exp(
+            -(secondary_angle_diff**2) / (2 * MONOCYTE_SECONDARY_INDENT_WIDTH_RAD**2)
+        )
+        secondary_depth = float(  # pyright: ignore[reportUnknownMemberType,reportUnknownArgumentType]
+            rng.uniform(
+                MONOCYTE_SECONDARY_INDENT_DEPTH_MIN,
+                MONOCYTE_SECONDARY_INDENT_DEPTH_MAX,
+            )
+        )
+        r = r * (1.0 - secondary_depth * secondary_profile)
 
-    px = ((boundary[:, 0] - x_min) / max(scale_x, 0.001)).astype(int)
-    py = ((boundary[:, 1] - y_min) / max(scale_y, 0.001)).astype(int)
-    px = np.clip(px, 0, w - 1)
-    py = np.clip(py, 0, h - 1)
-    rr, cc = draw.polygon(py, px, shape=(h, w))  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-    mask[rr, cc] = True
+    # Step 6: Convert back to Cartesian coordinates
+    new_x = r * np.cos(theta)
+    new_y = r * np.sin(theta)
 
-    # Erode more aggressively on the indent side
-    # Dilate slightly to ensure connectivity, then erode asymmetrically
-    dilated = np.asarray(binary_dilation(mask, iterations=2), dtype=np.bool_)  # pyright: ignore[reportUnknownArgumentType,reportUnknownMemberType,reportUnknownVariableType]
-    eroded = np.asarray(binary_erosion(dilated, iterations=4), dtype=np.bool_)  # pyright: ignore[reportUnknownArgumentType,reportUnknownMemberType,reportUnknownVariableType]
+    # Step 7: Translate back to original centroid
+    result = np.column_stack([new_x, new_y]) + np.array([cx, cy])
 
-    # Extract new boundary from eroded mask
-    indices = np.argwhere(eroded)
-    if len(indices) < 3:
-        return boundary
-
-    # Find convex hull of eroded mask
-    from scipy.spatial import ConvexHull  # type: ignore[import-not-found]
-
-    pts = indices.astype(float)
-    pts[:, 0] = pts[:, 0] * scale_y + y_min
-    pts[:, 1] = pts[:, 1] * scale_x + x_min
-
-    try:
-        hull = ConvexHull(pts)
-        hull_points = pts[hull.vertices]
-    except Exception:
-        return boundary
-
-    # Sort hull points angularly around centroid
-    hull_cx = hull_points[:, 0].mean()
-    hull_cy = hull_points[:, 1].mean()
-    angles = np.arctan2(hull_points[:, 0] - hull_cx, hull_points[:, 1] - hull_cy)
-    sorted_idx: npt.NDArray[np.intp] = np.argsort(angles)
-    hull_sorted = hull_points[sorted_idx]
-
-    return hull_sorted
+    return result
 
 
 def _generate_band_neutrophil(  # pyright: ignore[reportUnusedFunction]

@@ -138,6 +138,15 @@ MONOCYTE_NUCLEAR_PERTURBATION: Final[list[tuple[float, int, str]]] = [
     (0.10, 7, "sin"),
 ]
 
+# Monocyte indentation parameters — polar-coordinate Gaussian model
+MONOCYTE_INDENT_DEPTH_MIN: Final[float] = 0.18
+MONOCYTE_INDENT_DEPTH_MAX: Final[float] = 0.32
+MONOCYTE_INDENT_WIDTH_RAD: Final[float] = 0.45
+MONOCYTE_SECONDARY_INDENT_PROBABILITY: Final[float] = 0.5
+MONOCYTE_SECONDARY_INDENT_DEPTH_MIN: Final[float] = 0.05
+MONOCYTE_SECONDARY_INDENT_DEPTH_MAX: Final[float] = 0.12
+MONOCYTE_SECONDARY_INDENT_WIDTH_RAD: Final[float] = 0.25
+
 # N:C ratios — per SPEC §3.2
 NC_RATIO: Final[dict[WBCType, float]] = {
     WBCType.NEUTROPHIL: 0.25,

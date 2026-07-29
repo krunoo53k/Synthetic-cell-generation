@@ -43,6 +43,41 @@ def _compute_circularity(mask: npt.NDArray[np.bool_]) -> float:
     return min(circ, 1.0)
 
 
+def _compute_convex_hull_area_ratio(mask: npt.NDArray[np.bool_]) -> float:
+    """Compute convex hull area / actual area ratio.
+
+    A ratio of 1.0 means the shape is convex. A ratio > 1.0 indicates
+    concavity (indentation). For a kidney-bean monocyte nucleus, expect
+    a ratio significantly above 1.0.
+
+    Args:
+        mask: Boolean mask of the region.
+
+    Returns:
+        Ratio of convex hull area to actual mask area.
+    """
+    from scipy.spatial import ConvexHull  # type: ignore[import-not-found]
+
+    area = float(np.sum(mask))
+    if area == 0:
+        return 0.0
+
+    # Get boundary pixels of the mask
+    ys, xs = np.where(mask)
+    if len(xs) < 3:
+        return 1.0
+
+    points = np.column_stack([xs.astype(float), ys.astype(float)])
+
+    try:
+        hull = ConvexHull(points)
+        hull_area = hull.volume  # type: ignore[reportUnknownMemberType]
+    except Exception:
+        return 1.0
+
+    return float(hull_area / area)
+
+
 def _compute_nc_ratio(
     cell_mask: npt.NDArray[np.bool_], nucleus_mask: npt.NDArray[np.bool_]
 ) -> float:
@@ -253,6 +288,49 @@ class TestNucleusShapeMetrics:
         mask = _nucleus_mask_from_shape(result)
         circ = _compute_circularity(mask)
         assert circ < 0.9, f"Monocyte circularity {circ:.3f} should be < 0.9"
+
+    def test_monocyte_nucleus_has_concavity(self) -> None:
+        """Monocyte nucleus should have measurable concavity from indentation.
+
+        The convex hull area should be meaningfully larger than the actual
+        nucleus area, confirming the kidney-bean / horseshoe shape.
+        """
+        rng = np.random.default_rng(42)
+        result = generate_nucleus_shape(
+            wbc_type=WBCType.MONOCYTE,
+            cell_radius_px=50.0,
+            rng=rng,
+        )
+        mask = _nucleus_mask_from_shape(result)
+        hull_ratio = _compute_convex_hull_area_ratio(mask)
+        assert hull_ratio > 1.05, (
+            f"Convex hull area ratio {hull_ratio:.3f} should be > 1.05 "
+            "indicating measurable concavity"
+        )
+
+    def test_monocyte_indentation_deterministic(self) -> None:
+        """Monocyte indentation should be deterministic with the same seed.
+
+        Two nuclei generated with the same RNG seed must produce identical
+        boundary arrays.
+        """
+        seed = 123
+        rng1 = np.random.default_rng(seed)
+        rng2 = np.random.default_rng(seed)
+
+        result1 = generate_nucleus_shape(
+            wbc_type=WBCType.MONOCYTE,
+            cell_radius_px=50.0,
+            rng=rng1,
+        )
+        result2 = generate_nucleus_shape(
+            wbc_type=WBCType.MONOCYTE,
+            cell_radius_px=50.0,
+            rng=rng2,
+        )
+
+        assert isinstance(result1, np.ndarray) and isinstance(result2, np.ndarray)
+        assert np.array_equal(result1, result2), "Identical seeds must produce identical boundaries"
 
     def test_lymphocyte_nucleus_round(self) -> None:
         """Lymphocyte nucleus should be nearly circular.
