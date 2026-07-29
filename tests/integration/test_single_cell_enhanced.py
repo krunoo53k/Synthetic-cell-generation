@@ -56,6 +56,8 @@ def test_basophil_valid_output(rng: np.random.Generator) -> None:
     """Basophil produces valid RGBA with dark purple granule pixels.
 
     Checks for dark pixels where R < 50, G < 30, B < 80.
+    Also verifies the output has an opaque background (alpha=255) when
+    apply_microscopy=True, per the stabilized output contract.
     """
     image = generate_single_cell(
         wbc_type=WBCType.BASOPHIL,
@@ -67,6 +69,10 @@ def test_basophil_valid_output(rng: np.random.Generator) -> None:
     assert np.any(image > 0)
     dark_pixels = (image[:, :, 0] < 50) & (image[:, :, 1] < 30) & (image[:, :, 2] < 80)
     assert np.any(dark_pixels), "Basophil should have dark purple granule pixels"
+    # With apply_microscopy=True (default), background should be opaque
+    assert np.all(image[:, :, 3] == 255), (
+        "Basophil with apply_microscopy=True should have opaque background (alpha=255)"
+    )
 
 
 def test_lymphocyte_small_valid_output(rng: np.random.Generator) -> None:
@@ -300,6 +306,38 @@ def test_different_seeds_different_output(rng: np.random.Generator) -> None:
     )
     mse = np.mean((image_a.astype(np.float64) - image_b.astype(np.float64)) ** 2)
     assert mse > 0, "Different seeds should produce different images"
+
+
+def test_apply_microscopy_false_has_transparent_background(rng: np.random.Generator) -> None:
+    """apply_microscopy=False returns transparent background for all WBC types.
+
+    Verifies that when apply_microscopy=False, pixels outside the cell
+    boundary have alpha=0 (transparent), per the stabilized output contract.
+    """
+    for wbc_type in WBCType:
+        image = generate_single_cell(
+            wbc_type=wbc_type,
+            image_size=(256, 256),
+            rng=rng,
+            apply_microscopy=False,
+        )
+        assert image.shape == (256, 256, 4), f"{wbc_type} shape mismatch"
+        assert image.dtype == np.uint8, f"{wbc_type} dtype mismatch"
+        # Check that pixels outside the cell boundary have alpha=0
+        alpha = image[:, :, 3]
+        # Find pixels that are definitely outside the cell (corners of a 256x256 image)
+        corner_size = 20
+        corners = np.concatenate(
+            [
+                alpha[:corner_size, :corner_size].flatten(),
+                alpha[:corner_size, -corner_size:].flatten(),
+                alpha[-corner_size:, :corner_size].flatten(),
+                alpha[-corner_size:, -corner_size:].flatten(),
+            ]
+        )
+        assert np.all(corners == 0), (
+            f"{wbc_type} with apply_microscopy=False should have transparent corners (alpha=0)"
+        )
 
 
 def test_microscopy_toggle_skips_effects(rng: np.random.Generator) -> None:

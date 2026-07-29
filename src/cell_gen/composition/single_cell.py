@@ -53,6 +53,19 @@ def generate_single_cell(
     Full pipeline: cell boundary -> nucleus -> chromatin -> cytoplasm ->
     granules -> vacuoles -> microscopy effects.
 
+    Output contract:
+
+    When ``apply_microscopy=True``:
+        Returns an opaque RGBA image (alpha=255 everywhere). The cell is
+        composited onto the slide background colour. Stain variation,
+        depth-of-field blur, illumination, and optical artifacts are applied.
+
+    When ``apply_microscopy=False``:
+        Returns an RGBA image with a transparent background (alpha=0
+        outside the cell boundary). The cell boundary is anti-aliased.
+        No microscopy effects are applied. This mode is intended for
+        compositing the cell into a blood smear or other multi-cell scene.
+
     Args:
         wbc_type: Type of white blood cell to generate.
         image_size: Output image dimensions (height, width) in pixels.
@@ -261,12 +274,9 @@ def generate_single_cell(
     if apply_microscopy:
         # 11a: Composite onto slide background so microscopy effects
         # (vignette, DoF) have something to act on — SPEC §7.1, §8
-        # Skip for basophils: granules are so dense the background never
-        # shows through, and compositing washes out the dark granule colors.
-        if wbc_type != WBCType.BASOPHIL:
-            bg = np.full((h, w, 4), (*BACKGROUND, 255), dtype=np.uint8)
-            image = _alpha_over(image.astype(np.float64), bg.astype(np.float64))
-            image = np.clip(image, 0, 255).astype(np.uint8)
+        bg = np.full((h, w, 4), (*BACKGROUND, 255), dtype=np.uint8)
+        image = _alpha_over(image.astype(np.float64), bg.astype(np.float64))
+        image = np.clip(image, 0, 255).astype(np.uint8)
 
         # 11b: Stain variation (SPEC §7.4) — colour noise, stain gradient, precipitate
         image = apply_gaussian_noise(image=image, rng=rng)
