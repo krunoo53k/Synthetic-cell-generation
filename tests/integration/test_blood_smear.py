@@ -135,3 +135,25 @@ def test_generate_blood_smear_default_rbc_count_still_works() -> None:
     assert image.shape == (256, 256, 4)
     assert image.dtype == np.uint8
     assert np.any(image[:, :, :3] > 0)
+
+
+def test_generate_blood_smear_negative_rbc_count_clamped_to_zero() -> None:
+    """Negative rbc_count should behave like 0."""
+    image = generate_blood_smear(
+        image_size=(256, 256),
+        cell_counts={},
+        rbc_count=-10,
+        rng=np.random.default_rng(42),
+    )
+
+    assert image.shape == (256, 256, 4)
+    assert image.dtype == np.uint8
+
+    bg = np.array(BACKGROUND, dtype=np.int16)
+    bg_pixels = np.all(
+        np.abs(image[:, :, :3].astype(np.int16) - bg) <= 40,
+        axis=-1,
+    )
+    bg_fraction = np.sum(bg_pixels) / (image.shape[0] * image.shape[1])
+
+    assert bg_fraction > 0.80

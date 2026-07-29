@@ -287,7 +287,17 @@ math-based techniques.
                         maximum=2000,
                         value=_DEFAULT_RBC_COUNT,
                         step=10,
+                        interactive=False,
                         label="Red Blood Cells (used when Auto is disabled)",
+                    )
+
+                    def _toggle_rbc_slider(auto: bool) -> gr.Slider:
+                        return gr.Slider(interactive=not auto)
+
+                    auto_rbc.change(
+                        fn=_toggle_rbc_slider,
+                        inputs=auto_rbc,
+                        outputs=rbc_slider,
                     )
 
                     smear_btn = gr.Button("Generate Smear", variant="primary")
