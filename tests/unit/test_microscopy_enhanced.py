@@ -210,6 +210,138 @@ def test_dof_periphery_most_blurred(
     assert cyto_blur > nuc_blur, f"Expected cytoplasm ({cyto_blur:.2f}) > nucleus ({nuc_blur:.2f})"
 
 
+def test_dof_periphery_more_blurred_than_cytoplasm(
+    rng: np.random.Generator,
+) -> None:
+    """Periphery sigma (1.2) > cytoplasm sigma (0.7) — periphery should be most blurred.
+
+    Creates synthetic nucleus, cytoplasm, periphery, and background masks with
+    high-frequency checkerboard texture, applies DoF with cell_mask to extract
+    the periphery band, and verifies that the periphery region loses more
+    high-frequency content than the cytoplasm.
+    """
+    h, w = 256, 256
+    image = np.zeros((h, w, 4), dtype=np.uint8)
+
+    cy, cx = h // 2, w // 2
+    y_idx, x_idx = np.ogrid[:h, :w]
+    dist = np.sqrt((x_idx - cx) ** 2 + (y_idx - cy) ** 2)
+
+    nucleus_radius = 30
+    cell_radius = 80
+
+    nucleus_mask = dist <= nucleus_radius
+    cell_mask = dist <= cell_radius
+
+    # Periphery: thin boundary band from cell_mask erosion
+    from scipy.ndimage import binary_erosion  # type: ignore[import-untyped]
+
+    eroded = binary_erosion(cell_mask, iterations=2).astype(np.bool_)
+    periphery_mask = cell_mask & ~eroded
+
+    # Cytoplasm: cell minus nucleus, excluding periphery
+    cytoplasm_mask = (cell_mask & ~nucleus_mask).astype(np.bool_)
+    cytoplasm_inner_mask = cytoplasm_mask & ~periphery_mask
+
+    # Add checkerboard texture to all cell regions
+    for dy in range(h):
+        for dx in range(w):
+            if nucleus_mask[dy, dx]:
+                val = 200 if ((dy // 3 + dx // 3) % 2 == 0) else 50
+                image[dy, dx, 0] = val
+                image[dy, dx, 1] = val
+                image[dy, dx, 2] = val
+            elif cytoplasm_mask[dy, dx]:
+                val = 180 if ((dy // 5 + dx // 5) % 2 == 0) else 60
+                image[dy, dx, 1] = val
+                image[dy, dx, 2] = val
+
+    result = apply_depth_of_field_blur(
+        image=image,
+        nucleus_mask=nucleus_mask,
+        cytoplasm_mask=cytoplasm_mask,
+        cell_mask=cell_mask,
+    )
+
+    # Measure blur as mean absolute difference between original and result.
+    # Higher difference indicates more blur was applied.
+    def _mean_diff(
+        img_orig: npt.NDArray[np.uint8],
+        img_result: npt.NDArray[np.uint8],
+        m: npt.NDArray[np.bool_],
+    ) -> float:
+        diff = np.abs(img_orig[m].astype(np.int16) - img_result[m].astype(np.int16))
+        return float(diff.mean())
+
+    cyto_diff = _mean_diff(image, result, cytoplasm_inner_mask)
+    periph_diff = _mean_diff(image, result, periphery_mask)
+
+    assert periph_diff > cyto_diff, (
+        f"Periphery difference ({periph_diff:.2f}) should exceed "
+        f"cytoplasm difference ({cyto_diff:.2f})"
+    )
+
+
+def test_dof_background_not_blurred(rng: np.random.Generator) -> None:
+    """Background pixels should remain unchanged after DoF blur.
+
+    Creates an image with a cell in the centre and a distinct background
+    pattern, applies DoF, and verifies that background pixels are
+    nearly identical to the original (sigma=0 means no blur).
+    """
+    h, w = 256, 256
+    image = np.zeros((h, w, 4), dtype=np.uint8)
+
+    cy, cx = h // 2, w // 2
+    y_idx, x_idx = np.ogrid[:h, :w]
+    dist = np.sqrt((x_idx - cx) ** 2 + (y_idx - cy) ** 2)
+
+    nucleus_radius = 30
+    cell_radius = 80
+
+    nucleus_mask = dist <= nucleus_radius
+    cell_mask = dist <= cell_radius
+    cytoplasm_mask = (cell_mask & ~nucleus_mask).astype(np.bool_)
+
+    # Add high-frequency texture to cell regions only
+    for dy in range(h):
+        for dx in range(w):
+            if nucleus_mask[dy, dx]:
+                val = 200 if ((dy // 3 + dx // 3) % 2 == 0) else 50
+                image[dy, dx, 0] = val
+                image[dy, dx, 1] = val
+                image[dy, dx, 2] = val
+            elif cytoplasm_mask[dy, dx]:
+                val = 180 if ((dy // 5 + dx // 5) % 2 == 0) else 60
+                image[dy, dx, 1] = val
+                image[dy, dx, 2] = val
+
+    # Background: distinct high-frequency pattern
+    bg_mask = ~cell_mask
+    for dy in range(h):
+        for dx in range(w):
+            if bg_mask[dy, dx]:
+                val = 255 if ((dy // 2 + dx // 2) % 2 == 0) else 0
+                image[dy, dx, 0] = val
+                image[dy, dx, 1] = val
+                image[dy, dx, 2] = val
+
+    result = apply_depth_of_field_blur(
+        image=image,
+        nucleus_mask=nucleus_mask,
+        cytoplasm_mask=cytoplasm_mask,
+        cell_mask=cell_mask,
+    )
+
+    # Background pixels should be nearly unchanged (sigma=0)
+    bg_diff = np.abs(result[bg_mask].astype(np.int16) - image[bg_mask].astype(np.int16))
+    max_bg_diff = int(bg_diff.max())
+
+    assert max_bg_diff <= 2, (
+        f"Background pixels should be nearly unchanged. Max diff = {max_bg_diff}"
+    )
+
+
 def test_vignette_corners_darker(rng: np.random.Generator) -> None:
     """Corner brightness < centre brightness by at least 6%.
 

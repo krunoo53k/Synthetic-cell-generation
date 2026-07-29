@@ -304,6 +304,7 @@ def generate_single_cell(
             image=image,
             nucleus_mask=nucleus_mask,
             cytoplasm_mask=cytoplasm_mask,
+            cell_mask=cell_mask,
         )
 
         # 11d: Illumination (vignette + directional bias + centre gradient) — SPEC §8.3

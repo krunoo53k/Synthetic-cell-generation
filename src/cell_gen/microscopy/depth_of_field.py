@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 import numpy.typing as npt
-from scipy.ndimage import gaussian_filter  # type: ignore[import-untyped]
+from scipy.ndimage import binary_erosion, gaussian_filter  # type: ignore[import-untyped]
 
 from cell_gen.config import (
     DOF_SIGMA_BACKGROUND,
@@ -19,6 +19,7 @@ def apply_depth_of_field_blur(
     image: UInt8Array,
     nucleus_mask: npt.NDArray[np.bool_],
     cytoplasm_mask: npt.NDArray[np.bool_],
+    cell_mask: npt.NDArray[np.bool_] | None = None,
     sigma_nucleus: float = DOF_SIGMA_NUCLEUS,
     sigma_cytoplasm: float = DOF_SIGMA_CYTOPLASM,
     sigma_periphery: float = DOF_SIGMA_PERIPHERY,
@@ -37,6 +38,9 @@ def apply_depth_of_field_blur(
         image: RGBA image array (H, W, 4) uint8.
         nucleus_mask: Boolean mask of the nucleus region.
         cytoplasm_mask: Boolean mask of the cytoplasm region (cell minus nucleus).
+        cell_mask: Boolean mask of the full cell (nucleus + cytoplasm). If provided,
+            a thin periphery band is extracted around the cell boundary and assigned
+            sigma_periphery. Defaults to None for backward compatibility.
         sigma_nucleus: Blur sigma for the nucleus (focus plane).
         sigma_cytoplasm: Blur sigma for the cytoplasm.
         sigma_periphery: Blur sigma for the cell periphery / membrane.
@@ -46,11 +50,22 @@ def apply_depth_of_field_blur(
     """
     h, w = image.shape[:2]
 
+    # Compute periphery mask when cell_mask is provided.
+    # A thin boundary band (2px erosion) around the cell boundary.
+    periphery_mask: npt.NDArray[np.bool_] = np.zeros((h, w), dtype=np.bool_)
+    if cell_mask is not None:
+        eroded = binary_erosion(cell_mask, iterations=2).astype(np.bool_)
+        periphery_mask = cell_mask & ~eroded
+
+    # Compute inner cytoplasm (cytoplasm excluding periphery band).
+    cytoplasm_inner_mask = cytoplasm_mask & ~periphery_mask
+
     # Build per-pixel sigma map: start with background sigma,
-    # then layer cytoplasm over it, then nucleus over that.
+    # then layer cytoplasm, nucleus, and periphery.
     sigma_map: npt.NDArray[np.float64] = np.full((h, w), DOF_SIGMA_BACKGROUND, dtype=np.float64)
-    sigma_map[cytoplasm_mask] = sigma_cytoplasm
+    sigma_map[cytoplasm_inner_mask] = sigma_cytoplasm
     sigma_map[nucleus_mask] = sigma_nucleus
+    sigma_map[periphery_mask] = sigma_periphery
 
     # Normalize to [0, 1] blend factor
     max_sigma = max(sigma_nucleus, sigma_cytoplasm, sigma_periphery)

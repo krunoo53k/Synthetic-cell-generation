@@ -205,6 +205,9 @@ def generate_blood_smear(
     # accumulation logic above missed an edge case (e.g. overlapping WBCs).
     cytoplasm_mask = combined_cytoplasm_mask & ~combined_nucleus_mask
 
+    # Combined cell mask: union of nucleus and cytoplasm for periphery detection.
+    combined_cell_mask = combined_nucleus_mask | combined_cytoplasm_mask
+
     # Stain variation (SPEC §7.4)
     image = _apply_gaussian_noise(image=image, rng=rng)
     image = _apply_uneven_staining(image=image, rng=rng)
@@ -215,6 +218,7 @@ def generate_blood_smear(
         image=image,
         nucleus_mask=combined_nucleus_mask,
         cytoplasm_mask=cytoplasm_mask,
+        cell_mask=combined_cell_mask,
     )
 
     # Illumination (vignette + directional bias + centre gradient) — SPEC §8.3
