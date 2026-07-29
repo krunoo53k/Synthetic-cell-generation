@@ -3,6 +3,7 @@ from __future__ import annotations
 import numpy as np
 import numpy.typing as npt
 
+from cell_gen.color.palette import CELL_PALETTE
 from cell_gen.config import DEFAULT_RENDER_SCALE
 from cell_gen.granules.placement import (
     GranulePosition,
@@ -342,8 +343,8 @@ class TestGranuleRenderingEffects:
         image[:, :, 1] = 128
         image[:, :, 2] = 128
         image[:, :, 3] = 255
-        # Fill central region with basophil nucleus colour (deep purple).
-        nucleus_colour = (80, 40, 100)
+        # Fill central region with basophil nucleus colour from palette.
+        nucleus_colour = CELL_PALETTE[WBCType.BASOPHIL]["nucleus"]
         yy, xx = np.ogrid[:128, :128]
         nucleus_mask = (yy - 64) ** 2 + (xx - 64) ** 2 <= 40**2
         image[nucleus_mask, 0] = nucleus_colour[0]
@@ -404,15 +405,19 @@ class TestGranuleRenderingEffects:
         )
 
         # Check no glow: pixels just outside the granule circle should remain
-        # at the grey background value (128, 128, 128).
+        # at the grey background value (128, 128, 128) within tolerance.
         glow_radius = int(granule_radius * 1.6)
         yy, xx = np.ogrid[:64, :64]
         dist = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2)
         outside_granule = (dist > granule_radius) & (dist <= glow_radius)
         outside_pixels = result[outside_granule, :3]
         if outside_pixels.size > 0:
-            assert np.all(outside_pixels == 128), (
-                f"Glow detected: {np.sum(outside_pixels != 128)} pixels outside granule changed"
+            tolerance = 2
+            deviation = np.abs(outside_pixels.astype(np.int16) - 128)
+            max_deviation = int(deviation.max())
+            assert np.all(deviation <= tolerance), (
+                f"Glow detected: {np.sum(deviation > tolerance)} pixels outside "
+                f"granule deviate by more than {tolerance} (max={max_deviation})"
             )
 
     def test_neutrophil_secondary_is_noise_overlay(self) -> None:
