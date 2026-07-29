@@ -110,9 +110,13 @@ def _build_geometry(
     center_x = float(w) / 2.0
     center_y = float(h) / 2.0
 
+    # Scale cell radius to fill 30-60% of canvas width per SPEC §8.1
+    # Use 40% as target (midpoint of 30-60% range)
     canvas_min = min(w, h)
     target_cell_diameter_px = canvas_min * TARGET_CELL_CANVAS_FILL
     cell_radius_px = target_cell_diameter_px / 2.0
+
+    # Apply 8% coefficient of variation for individual cell size jitter — per SPEC §1
     cell_radius_px *= 1.0 + rng.normal(0, CELL_SIZE_CV)
 
     return _CellGeometry(center_x=center_x, center_y=center_y, cell_radius_px=cell_radius_px)
@@ -193,6 +197,7 @@ def _build_nucleus_layer(
             nucleus_mask[rr, cc] = True
 
         # Connect lobes with filaments — basophils use thicker bridges than neutrophils
+        # since nucleus is often obscured by granules
         if wbc_type == WBCType.BASOPHIL:
             filament_width_um = (
                 BASOPHIL_FILAMENT_WIDTH_UM_MIN + BASOPHIL_FILAMENT_WIDTH_UM_MAX
@@ -412,17 +417,17 @@ def _apply_microscopy_pipeline(
     """
     h, w = image.shape[:2]
 
-    # Composite onto slide background so microscopy effects have something to act on
+    # Composite onto slide background so microscopy effects have something to act on — SPEC §7.1, §8
     bg = np.full((h, w, 4), (*BACKGROUND, 255), dtype=np.uint8)
     composite = _alpha_over(image.astype(np.float64), bg.astype(np.float64))
     image = np.clip(composite, 0, 255).astype(np.uint8)
 
-    # Stain variation — colour noise, stain gradient, precipitate
+    # Stain variation (SPEC §7.4) — colour noise, stain gradient, precipitate
     image = apply_gaussian_noise(image=image, rng=rng)
     image = apply_uneven_staining(image=image, rng=rng)
     image = apply_stain_precipitate(image=image, rng=rng, render_scale=render_scale)
 
-    # Depth of field blur — region-based
+    # Depth of field blur — region-based per SPEC §8.2
     image = apply_depth_of_field_blur(
         image=image,
         nucleus_mask=nucleus_mask,
@@ -430,14 +435,14 @@ def _apply_microscopy_pipeline(
         cell_mask=cell_mask,
     )
 
-    # Illumination (vignette + directional bias + centre gradient)
+    # Illumination (vignette + directional bias + centre gradient) — SPEC §8.3
     image = apply_illumination(
         image=image,
         center_x=center_x,
         center_y=center_y,
     )
 
-    # Optical artifacts + resolution limit
+    # Optical artifacts + resolution limit — SPEC §8.1, §8.4
     image = apply_artifacts(image=image, rng=rng)
 
     return image
