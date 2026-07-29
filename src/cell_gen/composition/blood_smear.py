@@ -37,6 +37,7 @@ __all__: list[str] = ["generate_blood_smear"]
 def generate_blood_smear(
     image_size: tuple[int, int] | None = None,
     cell_counts: dict[WBCType, int] | None = None,
+    rbc_count: int | None = None,
     rng: np.random.Generator | None = None,
 ) -> UInt8Array:
     """Generate a multi-cell blood smear image.
@@ -53,6 +54,10 @@ def generate_blood_smear(
         cell_counts: Mapping of WBC type to count. Defaults to a balanced
             distribution summing to a value in [BLOOD_SMEAR_WBC_COUNT_MIN,
             BLOOD_SMEAR_WBC_COUNT_MAX].
+        rbc_count: Number of RBC placement attempts. If None, uses the
+            random range [BLOOD_SMEAR_RBC_COUNT_MIN, BLOOD_SMEAR_RBC_COUNT_MAX].
+            Negative values are clamped to 0. A value of 0 skips RBC
+            placement entirely.
         rng: Random number generator. If None, uses seed 42.
 
     Returns:
@@ -124,20 +129,25 @@ def generate_blood_smear(
             placed_wbcs.append(placement)
 
     # --- Step 2: Generate and place RBCs (background layer, around WBCs) ---
-    rbc_count = int(rng.integers(BLOOD_SMEAR_RBC_COUNT_MIN, BLOOD_SMEAR_RBC_COUNT_MAX + 1))
-    rbc_diameter_px_min = physical_scale.to_px(RBC_DIAMETER_UM_MIN)
-    rbc_diameter_px_max = physical_scale.to_px(RBC_DIAMETER_UM_MAX)
+    if rbc_count is None:
+        rbc_count = int(rng.integers(BLOOD_SMEAR_RBC_COUNT_MIN, BLOOD_SMEAR_RBC_COUNT_MAX + 1))
+    else:
+        rbc_count = max(0, rbc_count)
 
-    _place_rbc_layer(
-        image=image,
-        occupied=occupied,
-        count=rbc_count,
-        diameter_px_min=rbc_diameter_px_min,
-        diameter_px_max=rbc_diameter_px_max,
-        max_overlap=MAX_CELL_OVERLAP_FRACTION,
-        rotation_range_deg=CELL_ROTATION_RANGE_DEG,
-        rng=rng,
-    )
+    if rbc_count > 0:
+        rbc_diameter_px_min = physical_scale.to_px(RBC_DIAMETER_UM_MIN)
+        rbc_diameter_px_max = physical_scale.to_px(RBC_DIAMETER_UM_MAX)
+
+        _place_rbc_layer(
+            image=image,
+            occupied=occupied,
+            count=rbc_count,
+            diameter_px_min=rbc_diameter_px_min,
+            diameter_px_max=rbc_diameter_px_max,
+            max_overlap=MAX_CELL_OVERLAP_FRACTION,
+            rotation_range_deg=CELL_ROTATION_RANGE_DEG,
+            rng=rng,
+        )
 
     # --- Step 3: Composite reserved WBCs on top of the RBC background ---
     for cell_crop, y_off, y_end, x_off, x_end in placed_wbcs:

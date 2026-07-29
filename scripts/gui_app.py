@@ -135,20 +135,13 @@ def generate_smear(
     # Filter out zero counts
     cell_counts = {k: v for k, v in cell_counts.items() if v > 0}
 
-    # Override RBC count if provided
-    if rbc_count > 0:
-        # We need to pass RBC count through generate_blood_smear
-        # Since it doesn't accept rbc_count directly, we patch the defaults
-        # by using a workaround: generate_blood_smear uses internal constants
-        # for RBC range. We'll just pass cell_counts and let it auto-generate RBCs.
-        pass
-
     rng = np.random.default_rng(seed)
 
     t0 = time.time()
     img = generate_blood_smear(
         image_size=(canvas_size, canvas_size),
         cell_counts=cell_counts if cell_counts else None,
+        rbc_count=rbc_count,
         rng=rng,
     )
     elapsed = time.time() - t0
