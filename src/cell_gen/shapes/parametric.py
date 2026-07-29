@@ -254,11 +254,12 @@ def render_rbc_small(
         boundary[:, 0] += cx
         boundary[:, 1] += cy
 
-    # Compute bounding box — use int truncation for x, +1 for max to match slice semantics
-    x_min = int(boundary[:, 0].min())
-    x_max = int(boundary[:, 0].max()) + 1
-    y_min = int(boundary[:, 1].min())
-    y_max = int(boundary[:, 1].max()) + 1
+    # Compute bounding box using floor/ceil to robustly contain all rotated vertices
+    # (int() truncates toward zero, which can clip negative fractional coordinates)
+    x_min = int(np.floor(boundary[:, 0].min()))
+    x_max = int(np.ceil(boundary[:, 0].max())) + 1
+    y_min = int(np.floor(boundary[:, 1].min()))
+    y_max = int(np.ceil(boundary[:, 1].max())) + 1
 
     bw = x_max - x_min
     bh = y_max - y_min
