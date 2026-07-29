@@ -11,6 +11,7 @@ __all__: list[str] = [
     "RBC_BODY",
     "RBC_CENTRAL_PALLOR",
     "RBC_RIM",
+    "get_membrane_color",
 ]
 
 # Background and RBC colours — per SPEC §7.1
@@ -59,3 +60,26 @@ CELL_PALETTE: Final[dict[WBCType, dict[str, RGB]]] = {
 
 # Default cytoplasm base colour for vacuoles — per SPEC §6
 CYTOPLASM_BASE: Final[RGB] = (242, 234, 226)
+
+# Nuclear membrane is slightly darker than the nucleus colour — per SPEC §7.2
+_MEMBRANE_DARKEN_FACTOR: Final[float] = 0.8
+
+
+def get_membrane_color(wbc_type: WBCType) -> RGB:
+    """Return the nuclear membrane color for a WBC type.
+
+    The membrane is slightly darker than the nucleus color.
+
+    Args:
+        wbc_type: The type of white blood cell.
+
+    Returns:
+        An RGB tuple with each channel clamped to [0, 255].
+    """
+    nucleus = CELL_PALETTE[wbc_type]["nucleus"]
+    r, g, b = nucleus
+    return (
+        max(0, min(255, int(r * _MEMBRANE_DARKEN_FACTOR))),
+        max(0, min(255, int(g * _MEMBRANE_DARKEN_FACTOR))),
+        max(0, min(255, int(b * _MEMBRANE_DARKEN_FACTOR))),
+    )

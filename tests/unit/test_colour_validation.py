@@ -13,6 +13,7 @@ from cell_gen.color.palette import (
     RBC_BODY,
     RBC_CENTRAL_PALLOR,
     RBC_RIM,
+    get_membrane_color,
 )
 from cell_gen.granules.placement import GranuleType
 from cell_gen.types import WBCType
@@ -224,3 +225,46 @@ class TestCellPaletteCompleteness:
         """Every WBCType palette must include a nucleus colour."""
         for wbc_type in WBCType:
             assert "nucleus" in CELL_PALETTE[wbc_type], f"{wbc_type.value} missing 'nucleus' key"
+
+
+class TestMembraneColor:
+    """Tests for get_membrane_color — derived from nucleus colours in CELL_PALETTE."""
+
+    def test_membrane_color_returns_valid_rgb(self) -> None:
+        """get_membrane_color returns an RGB tuple with all channels in [0, 255]
+        for every WBCType."""
+        for wbc_type in WBCType:
+            color = get_membrane_color(wbc_type)
+            assert len(color) == 3, f"{wbc_type.value}: expected 3 channels, got {len(color)}"
+            for ch in color:
+                assert 0 <= ch <= 255, f"{wbc_type.value}: channel {ch} out of [0, 255]"
+
+    def test_membrane_color_is_80pct_of_nucleus(self) -> None:
+        """Each membrane channel must be approximately 80% of the corresponding nucleus channel."""
+        for wbc_type in WBCType:
+            membrane = get_membrane_color(wbc_type)
+            nucleus = CELL_PALETTE[wbc_type]["nucleus"]
+            for i in range(3):
+                expected = int(nucleus[i] * 0.8)
+                assert membrane[i] == expected, (
+                    f"{wbc_type.value} channel {i}: expected {expected}, got {membrane[i]}"
+                )
+
+    def test_membrane_colors_differ_between_cell_types(self) -> None:
+        """Membrane colors must differ between cell types with different nucleus colors."""
+        neutrophil_membrane = get_membrane_color(WBCType.NEUTROPHIL)
+        monocyte_membrane = get_membrane_color(WBCType.MONOCYTE)
+        lymphocyte_membrane = get_membrane_color(WBCType.LYMPHOCYTE_SMALL)
+        assert neutrophil_membrane != monocyte_membrane
+        assert neutrophil_membrane != lymphocyte_membrane
+        assert monocyte_membrane != lymphocyte_membrane
+
+    def test_membrane_channels_clamped_to_255(self) -> None:
+        """Channels must never exceed 255 even with high nucleus values."""
+        membrane = get_membrane_color(WBCType.MONOCYTE)
+        assert all(ch <= 255 for ch in membrane)
+
+    def test_membrane_channels_clamped_to_0(self) -> None:
+        """Channels must never go below 0 even with zero nucleus values."""
+        membrane = get_membrane_color(WBCType.BASOPHIL)
+        assert all(ch >= 0 for ch in membrane)

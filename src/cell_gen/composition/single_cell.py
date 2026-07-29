@@ -5,7 +5,7 @@ import numpy.typing as npt
 from scipy.ndimage import gaussian_filter  # type: ignore[import-not-found]
 from skimage import draw  # type: ignore[reportUnknownVariableType]
 
-from cell_gen.color.palette import BACKGROUND
+from cell_gen.color.palette import BACKGROUND, get_membrane_color
 from cell_gen.color.stain import (
     apply_gaussian_noise,
     apply_stain_precipitate,
@@ -180,7 +180,7 @@ def generate_single_cell(
     )
     membrane = render_nuclear_membrane(
         nucleus_mask=nucleus_mask,
-        color=(60, 20, 80),
+        color=get_membrane_color(wbc_type),
     )
 
     # Alpha-over compositing: membrane over chromatin
