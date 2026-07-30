@@ -15,12 +15,20 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 
-from cell_gen.composition.single_cell import generate_single_cell
-from cell_gen.types import WBCType
+# Ensure cell_gen is importable when running from the repo root.
+_repo_root = Path(__file__).resolve().parent.parent
+_src_root = _repo_root / "src"
+if _src_root.is_dir():
+    sys.path.insert(0, str(_src_root))
+
+from cell_gen.composition.single_cell import generate_single_cell  # noqa: E402
+from cell_gen.types import WBCType  # noqa: E402
 
 
 def _parse_csv(value: str) -> list[str]:
@@ -102,8 +110,6 @@ def main() -> None:
                     rng=rng,
                     apply_microscopy=args.microscopy,
                 )
-
-                from PIL import Image  # type: ignore[import-not-found]
 
                 pil_img = Image.fromarray(image, mode="RGBA")  # type: ignore[arg-type]
                 pil_img.save(str(filepath))

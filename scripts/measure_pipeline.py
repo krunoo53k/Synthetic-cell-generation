@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import time
 import tracemalloc
 from pathlib import Path
@@ -21,9 +22,15 @@ from typing import Any
 
 import numpy as np
 
-from cell_gen.composition.blood_smear import generate_blood_smear
-from cell_gen.composition.single_cell import generate_single_cell
-from cell_gen.types import WBCType
+# Ensure cell_gen is importable when running from the repo root.
+_repo_root = Path(__file__).resolve().parent.parent
+_src_root = _repo_root / "src"
+if _src_root.is_dir():
+    sys.path.insert(0, str(_src_root))
+
+from cell_gen.composition.blood_smear import generate_blood_smear  # noqa: E402
+from cell_gen.composition.single_cell import generate_single_cell  # noqa: E402
+from cell_gen.types import WBCType  # noqa: E402
 
 _FIXED_SMEAR_COUNTS: dict[WBCType, int] = {
     WBCType.NEUTROPHIL: 2,
@@ -89,9 +96,9 @@ def _measure_single(
         elapsed = time.perf_counter() - t0
         times.append(elapsed)
         if track_memory:
-            _, current = tracemalloc.get_traced_memory()
+            _current, peak = tracemalloc.get_traced_memory()
             tracemalloc.stop()
-            peak_mem_mb = max(peak_mem_mb, current / (1024 * 1024))
+            peak_mem_mb = max(peak_mem_mb, peak / (1024 * 1024))
 
     return {
         "name": wbc_type.value,
@@ -128,9 +135,9 @@ def _measure_smear(
         elapsed = time.perf_counter() - t0
         times.append(elapsed)
         if track_memory:
-            _, current = tracemalloc.get_traced_memory()
+            _current, peak = tracemalloc.get_traced_memory()
             tracemalloc.stop()
-            peak_mem_mb = max(peak_mem_mb, current / (1024 * 1024))
+            peak_mem_mb = max(peak_mem_mb, peak / (1024 * 1024))
 
     return {
         "name": "blood_smear",
