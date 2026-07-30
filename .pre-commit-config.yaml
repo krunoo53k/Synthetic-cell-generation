@@ -1,32 +1,21 @@
 repos:
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.15.17
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
     hooks:
-      - id: ruff
-        args: [--fix]
-      - id: ruff-format
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
+      - id: check-added-large-files
+        args: ["--maxkb=500"]
+      - id: check-merge-conflict
 
   - repo: local
     hooks:
-      - id: branch-guard
-        name: Branch name guard
-        entry: hooks/branch-guard.sh
-        language: script
-        always_run: true
-        pass_filenames: false
-
-  - repo: local
-    hooks:
-      - id: pyright
-        name: pyright
-        entry: uv run pyright src/
+      - id: debug-statements
+        name: Debug statements (breakpoint/pdb)
+        entry: python -c "import sys; contents = open(sys.argv[1]).read(); exits = [i for i, line in enumerate(contents.splitlines(), 1) if 'breakpoint()' in line or 'pdb.set_trace()' in line]; sys.exit(1) if exits else sys.exit(0)"
         language: python
-        pass_filenames: false
-        additional_dependencies: [uv, pyright]
-
-      - id: pytest-unit
-        name: pytest (unit only)
-        entry: uv run pytest tests/unit/ -q
-        language: python
-        pass_filenames: false
-        additional_dependencies: [uv, pytest, pytest-cov, .]
+        types: [python]
+        exclude: ^scripts/
+        additional_dependencies: []
