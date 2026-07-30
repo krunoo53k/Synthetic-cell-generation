@@ -20,6 +20,11 @@ from PIL import Image  # noqa: E402
 # Ensure the project root is on sys.path so ``cell_gen`` is importable
 # when the script is executed from the repository root.
 _REPO_ROOT = Path(__file__).resolve().parent.parent
+_SRC_DIR = _REPO_ROOT / "src"
+if _SRC_DIR.is_dir():
+    _src_str = str(_SRC_DIR)
+    if _src_str not in sys.path:
+        sys.path.insert(0, _src_str)
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 

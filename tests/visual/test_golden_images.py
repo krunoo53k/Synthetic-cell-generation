@@ -22,6 +22,11 @@ from PIL import Image  # noqa: E402
 
 # Ensure the project root is on sys.path so ``cell_gen`` is importable
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+_SRC_DIR = _REPO_ROOT / "src"
+if _SRC_DIR.is_dir():
+    _src_str = str(_SRC_DIR)
+    if _src_str not in sys.path:
+        sys.path.insert(0, _src_str)
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
@@ -142,12 +147,13 @@ def test_single_cell_golden_image(wbc_type: WBCType) -> None:
     fresh = _generate_single_cell_image(wbc_type, seed)
     golden_path = GOLDEN_DIR / f"single_{wbc_type.value}.png"
 
+    if update_golden:
+        golden_path.parent.mkdir(parents=True, exist_ok=True)
+        fresh_pil = Image.fromarray(fresh, mode="RGBA")
+        fresh_pil.save(str(golden_path))
+        pytest.skip(f"Regenerated golden image: {golden_path}")
+
     if not golden_path.is_file():
-        if update_golden:
-            fresh_pil = Image.fromarray(fresh, mode="RGBA")
-            golden_path.parent.mkdir(parents=True, exist_ok=True)
-            fresh_pil.save(str(golden_path))
-            pytest.skip(f"Regenerated missing golden image: {golden_path}")
         pytest.skip(f"Golden image missing: {golden_path}")
 
     golden = _load_or_skip(golden_path)
@@ -171,12 +177,13 @@ def test_blood_smear_golden_image() -> None:
     fresh = _generate_blood_smear_image()
     golden_path = GOLDEN_DIR / "blood_smear.png"
 
+    if update_golden:
+        golden_path.parent.mkdir(parents=True, exist_ok=True)
+        fresh_pil = Image.fromarray(fresh, mode="RGBA")
+        fresh_pil.save(str(golden_path))
+        pytest.skip(f"Regenerated golden image: {golden_path}")
+
     if not golden_path.is_file():
-        if update_golden:
-            fresh_pil = Image.fromarray(fresh, mode="RGBA")
-            golden_path.parent.mkdir(parents=True, exist_ok=True)
-            fresh_pil.save(str(golden_path))
-            pytest.skip(f"Regenerated missing golden image: {golden_path}")
         pytest.skip(f"Golden image missing: {golden_path}")
 
     golden = _load_or_skip(golden_path)
