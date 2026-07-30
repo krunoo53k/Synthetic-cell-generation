@@ -4,8 +4,8 @@ from typing import Final
 
 import numpy as np
 import numpy.typing as npt
-from PIL import Image
 from scipy.ndimage import rotate  # type: ignore[import-not-found]
+from skimage import transform
 
 from cell_gen.types import BoolArray, UInt8Array
 
@@ -27,22 +27,21 @@ def alpha_over(
     src: npt.NDArray[np.float64] | npt.NDArray[np.uint8],
     dst: npt.NDArray[np.float64] | npt.NDArray[np.uint8],
 ) -> npt.NDArray[np.float64]:
-    """Premultiplied Porter-Duff "over" compositing.
+    """Straight-alpha Porter-Duff "over" compositing.
 
     src and dst are (H, W, 4) RGBA arrays with values in [0, 255].
     Returns (H, W, 4) float64 with values in [0, 255].
 
-    Uses the premultiplied form which is numerically more stable than
-    straight-alpha compositing:
+    Uses straight-alpha compositing with un-premultiplication of the result:
         result_alpha = src_a + dst_a * (1 - src_a)
-        result_rgb = src_rgb * src_a + dst_rgb * dst_a * (1 - src_a)
+        result_rgb = (src_rgb * src_a + dst_rgb * dst_a * (1 - src_a)) / result_alpha
 
     Args:
         src: Source (foreground) RGBA array.
         dst: Destination (background) RGBA array.
 
     Returns:
-        Composited RGBA array (float64).
+        Composited RGBA array (float64) in straight (un-premultiplied) form.
     """
     src_f = src.astype(np.float64)
     dst_f = dst.astype(np.float64)
@@ -57,6 +56,9 @@ def alpha_over(
 
     result_a = src_a + dst_a * (1.0 - src_a)
     result_rgb = src_rgb * src_a_3 + dst_rgb * dst_a_3 * (1.0 - src_a_3)
+
+    safe_a = np.where(result_a > 0, result_a, 1.0)
+    result_rgb = result_rgb / safe_a[:, :, np.newaxis]
 
     result = np.zeros((*src_f.shape[:2], 4), dtype=np.float64)
     result[:, :, :3] = result_rgb
@@ -74,7 +76,7 @@ def alpha_over_region(
     x_off: int,
     x_end: int,
 ) -> None:
-    """Premultiplied alpha-over compositing into a region of the image.
+    """Straight-alpha alpha-over compositing into a region of the image.
 
     Args:
         src: Source RGBA array (float64).
@@ -100,6 +102,9 @@ def alpha_over_region(
 
     result_a = src_a + dst_a * (1.0 - src_a)
     result_rgb = src_rgb * src_a_3 + dst_rgb * dst_a_3 * (1.0 - src_a_3)
+
+    safe_a = np.where(result_a > 0, result_a, 1.0)
+    result_rgb = result_rgb / safe_a[:, :, np.newaxis]
 
     image[y_off:y_end, x_off:x_end, :3] = np.clip(np.round(result_rgb), 0, 255).astype(np.uint8)
     image[y_off:y_end, x_off:x_end, 3] = np.clip(np.round(result_a * 255), 0, 255).astype(np.uint8)
@@ -276,7 +281,7 @@ def _scale_image(
     crop: UInt8Array,
     new_size: int,
 ) -> UInt8Array:
-    """Scale a cropped RGBA image to the target size.
+    """Scale a cropped RGBA image to the target size using skimage.
 
     Args:
         crop: Cropped RGBA image (H, W, 4) uint8.
@@ -285,16 +290,22 @@ def _scale_image(
     Returns:
         Scaled RGBA image (new_size, new_size, 4) uint8.
     """
-    pil_img = Image.fromarray(crop)
-    pil_img = pil_img.resize((new_size, new_size), Image.Resampling.BILINEAR)
-    return np.asarray(pil_img, dtype=np.uint8)
+    resized = transform.resize(
+        crop.astype(np.float64) / 255.0,
+        (new_size, new_size, 4),
+        order=1,
+        mode="constant",
+        cval=0,
+        anti_aliasing=True,
+    )
+    return np.clip(np.round(resized * 255), 0, 255).astype(np.uint8)  # type: ignore[return-value]
 
 
 def _scale_mask(
     crop: BoolArray,
     new_size: int,
 ) -> BoolArray:
-    """Scale a cropped boolean mask to the target size.
+    """Scale a cropped boolean mask to the target size using skimage.
 
     Args:
         crop: Cropped boolean mask (H, W).
@@ -303,7 +314,12 @@ def _scale_mask(
     Returns:
         Scaled boolean mask (new_size, new_size).
     """
-    pil_img = Image.fromarray(crop.astype(np.uint8) * 255)
-    pil_img = pil_img.resize((new_size, new_size), Image.Resampling.NEAREST)
-    scaled = np.asarray(pil_img, dtype=np.uint8)
-    return (scaled > 127).astype(np.bool_)
+    resized = transform.resize(
+        crop.astype(np.float64),
+        (new_size, new_size),
+        order=0,
+        mode="constant",
+        cval=0,
+        anti_aliasing=False,
+    )
+    return (resized > 0.5).astype(np.bool_)  # type: ignore[return-value]

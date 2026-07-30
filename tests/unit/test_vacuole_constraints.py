@@ -135,13 +135,15 @@ def test_vacuoles_do_not_overlap_each_other(rng: np.random.Generator) -> None:
             rr_a, cc_a = draw.ellipse(cy_a, cx_a, ry_a, rx_a, shape=(h, w))
             rr_b, cc_b = draw.ellipse(cy_b, cx_b, ry_b, rx_b, shape=(h, w))
 
-            overlap = np.intersect1d(rr_a, rr_b)
-            if len(overlap) > 0:
-                common_cols = np.intersect1d(cc_a, cc_b)
-                if len(common_cols) > 0:
-                    raise AssertionError(
-                        f"Vacuoles at ({vac_a.x}, {vac_a.y}) and ({vac_b.x}, {vac_b.y}) overlap"
-                    )
+            mask_a = np.zeros((h, w), dtype=bool)
+            mask_b = np.zeros((h, w), dtype=bool)
+
+            mask_a[rr_a, cc_a] = True
+            mask_b[rr_b, cc_b] = True
+
+            assert not np.any(mask_a & mask_b), (
+                f"Vacuoles at ({vac_a.x}, {vac_a.y}) and ({vac_b.x}, {vac_b.y}) overlap"
+            )
 
 
 def test_vacuole_periphery_bias_preserved(rng: np.random.Generator) -> None:
