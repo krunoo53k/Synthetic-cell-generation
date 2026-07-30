@@ -34,7 +34,7 @@ from cell_gen.config import (
 from cell_gen.shapes.parametric import generate_cell_boundary
 from cell_gen.types import WBCType
 
-__all__: list[str] = ["generate_nucleus_shape"]
+__all__: list[str] = ["bridge_lobes", "generate_nucleus_shape"]
 
 
 def generate_nucleus_shape(
@@ -169,7 +169,7 @@ def _generate_segmented_nucleus(
     return lobes
 
 
-def _bridge_lobes(  # pyright: ignore[reportUnusedFunction]
+def bridge_lobes(
     canvas_shape: tuple[int, int],
     lobes: list[npt.NDArray[np.float64]],
     lobe_centres: list[tuple[float, float]],
@@ -243,7 +243,7 @@ def _generate_bilobed_nucleus(
     Lobe size is scaled to maintain the species-appropriate N:C ratio.
     For basophils (N:C = 0.33), each lobe radius is ~41% of cell radius.
     The lobes are offset from center and connected by filaments in the
-    composition stage via _bridge_lobes.
+    composition stage via bridge_lobes.
 
     Args:
         wbc_type: Must be WBCType.EOSINOPHIL or WBCType.BASOPHIL.

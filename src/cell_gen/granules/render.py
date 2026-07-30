@@ -112,9 +112,9 @@ def render_granules(
 
 def _get_granule_color(granule_type: GranuleType) -> tuple[int, int, int]:
     """Return the base colour for a granule type."""
-    from cell_gen.granules.placement import _GRANULE_COLOURS  # type: ignore[reportPrivateUsage]
+    from cell_gen.granules.placement import GRANULE_COLOURS
 
-    return _GRANULE_COLOURS[granule_type]
+    return GRANULE_COLOURS[granule_type]
 
 
 def _render_circle(

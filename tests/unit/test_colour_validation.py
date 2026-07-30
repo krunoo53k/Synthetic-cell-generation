@@ -183,27 +183,27 @@ class TestGranuleColours:
 
     def test_eosinophil_granule_colour(self) -> None:
         """Eosinophil granule colour must be (224, 64, 32) per SPEC §5.1."""
-        from cell_gen.granules.placement import _GRANULE_COLOURS
+        from cell_gen.granules.placement import GRANULE_COLOURS
 
-        assert _GRANULE_COLOURS[GranuleType.EOSINOPHIL] == (224, 64, 32)
+        assert GRANULE_COLOURS[GranuleType.EOSINOPHIL] == (224, 64, 32)
 
     def test_basophil_granule_colour(self) -> None:
         """Basophil granule colour must be (20, 25, 80) dark navy blue per SPEC §5.1."""
-        from cell_gen.granules.placement import _GRANULE_COLOURS
+        from cell_gen.granules.placement import GRANULE_COLOURS
 
-        assert _GRANULE_COLOURS[GranuleType.BASOPHIL] == (20, 25, 80)
+        assert GRANULE_COLOURS[GranuleType.BASOPHIL] == (20, 25, 80)
 
     def test_neutrophil_primary_granule_colour(self) -> None:
         """Primary (azurophilic) granule colour must be (96, 32, 80)."""
-        from cell_gen.granules.placement import _GRANULE_COLOURS
+        from cell_gen.granules.placement import GRANULE_COLOURS
 
-        assert _GRANULE_COLOURS[GranuleType.PRIMARY] == (96, 32, 80)
+        assert GRANULE_COLOURS[GranuleType.PRIMARY] == (96, 32, 80)
 
     def test_neutrophil_secondary_granule_colour(self) -> None:
         """Secondary granule colour must be (240, 220, 210)."""
-        from cell_gen.granules.placement import _GRANULE_COLOURS
+        from cell_gen.granules.placement import GRANULE_COLOURS
 
-        assert _GRANULE_COLOURS[GranuleType.SECONDARY] == (240, 220, 210)
+        assert GRANULE_COLOURS[GranuleType.SECONDARY] == (240, 220, 210)
 
 
 class TestCellPaletteCompleteness:

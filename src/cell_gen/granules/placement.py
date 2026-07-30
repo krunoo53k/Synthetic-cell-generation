@@ -10,7 +10,13 @@ import numpy.typing as npt
 from cell_gen.config import CELL_RADIUS_UM
 from cell_gen.types import RenderScale, WBCType
 
-__all__: list[str] = ["GranulePosition", "GranuleType", "PlacementStrategy", "place_granules"]
+__all__: list[str] = [
+    "GRANULE_COLOURS",
+    "GranulePosition",
+    "GranuleType",
+    "PlacementStrategy",
+    "place_granules",
+]
 
 # Sparse placement near-nucleus radius in um — per SPEC §5.2
 _SPARSE_NEAR_NUCLEUS_RADIUS_UM: Final[float] = 5.0
@@ -78,7 +84,7 @@ class GranulePosition:
 
 
 # Granule colour palette per type — per SPEC §5.1
-_GRANULE_COLOURS: dict[GranuleType, tuple[int, int, int]] = {
+GRANULE_COLOURS: Final[dict[GranuleType, tuple[int, int, int]]] = {
     GranuleType.SECONDARY: (240, 220, 210),  # faint pinkish-lilac
     GranuleType.PRIMARY: (96, 32, 80),  # reddish-purple azurophilic
     GranuleType.EOSINOPHIL: (224, 64, 32),  # brilliant red-orange

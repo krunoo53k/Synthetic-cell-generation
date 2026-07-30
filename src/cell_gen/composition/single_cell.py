@@ -34,7 +34,7 @@ from cell_gen.microscopy.illumination import apply_illumination
 from cell_gen.nucleus.chromatin import generate_chromatin_texture
 from cell_gen.nucleus.membrane import render_nuclear_membrane
 from cell_gen.nucleus.shapes import (
-    _bridge_lobes as _bridge_nucleus_lobes,  # pyright: ignore[reportPrivateUsage]
+    bridge_lobes as _bridge_nucleus_lobes,
 )
 from cell_gen.nucleus.shapes import generate_nucleus_shape
 from cell_gen.shapes.parametric import generate_cell_boundary
