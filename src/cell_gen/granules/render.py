@@ -356,8 +356,9 @@ def _render_glow(
     Uses the granule's base colour for the glow tint.
 
     Uses a localized crop around the granule to avoid full-image allocation.
-    The crop includes glow_radius + 4 px of padding so the Gaussian blur
-    at the crop boundaries matches the original full-image computation.
+    The crop includes glow_radius + 8 px of padding so the Gaussian blur
+    at the crop boundaries matches the original full-image computation
+    (which uses SciPy's default reflect mode).
 
     Args:
         image: RGBA image array to render onto.
@@ -367,7 +368,7 @@ def _render_glow(
     """
     cx, cy = int(pos.x), int(pos.y)
     glow_radius = max(2, int(radius * 1.6))
-    pad = glow_radius + 4
+    pad = glow_radius + 8
 
     h, w = image.shape[:2]
     y0 = max(0, cy - pad)
@@ -378,6 +379,9 @@ def _render_glow(
     local_h = y1 - y0
     local_w = x1 - x0
 
+    if local_h == 0 or local_w == 0:
+        return
+
     # Create a local circle mask for the glow region
     glow_mask = np.zeros((local_h, local_w), dtype=np.float64)
     yy, xx = np.ogrid[:local_h, :local_w]
@@ -385,9 +389,10 @@ def _render_glow(
     glow_mask[dist <= glow_radius] = 1.0
 
     # Apply Gaussian blur with sigma=1 for the glow effect on the local crop.
-    # mode='constant' with cval=0.0 ensures boundary behavior matches the
-    # original full-image version where glow_mask is 0 beyond the circle.
-    glow_blur = gaussian_filter(glow_mask, sigma=1.0, mode="constant", cval=0.0)
+    # mode='reflect' matches the default boundary handling of the original
+    # full-image gaussian_filter call, avoiding artificial dark edges at
+    # the crop boundaries.
+    glow_blur = gaussian_filter(glow_mask, sigma=1.0, mode="reflect")
 
     # Normalize to [0, 1] and apply colour at 0.3 opacity
     max_val = glow_blur.max() if glow_blur.max() > 0 else 1.0
