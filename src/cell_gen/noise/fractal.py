@@ -33,14 +33,14 @@ def generate_fractal_noise_2d(
     Returns:
         Noise array of shape (height, width) with values in [0, 1].
     """
-    from perlin_numpy import (  # pyright: ignore[reportMissingImports]
-        generate_fractal_noise_2d as _perlin_gen,  # type: ignore[import-not-found]
+    from perlin_numpy import (  # pyright: ignore[reportMissingImports]  # perlin_numpy is optional/conditional
+        generate_fractal_noise_2d as _perlin_gen,  # pyright: ignore[reportMissingImports, reportUnknownVariableType]  # perlin_numpy has no type stubs
     )
 
     if rng is None:
         rng = np.random.default_rng(0)
 
-    noise = _perlin_gen(
+    noise = _perlin_gen(  # pyright: ignore[reportUnknownVariableType]  # perlin_numpy return type is unknown
         shape=shape,
         res=res,
         octaves=octaves,
@@ -48,4 +48,4 @@ def generate_fractal_noise_2d(
         lacunarity=lacunarity,
         rng=rng,
     )
-    return noise  # type: ignore[return-value]
+    return noise  # pyright: ignore[reportUnknownVariableType]  # perlin_numpy return type is unknown

@@ -5,7 +5,9 @@ from typing import Final
 
 import numpy as np
 import numpy.typing as npt
-from skimage import draw  # type: ignore[reportUnknownVariableType]
+from skimage import (
+    draw,  # pyright: ignore[reportMissingImports, reportUnknownVariableType]  # skimage has no type stubs
+)
 
 from cell_gen.color.palette import CELL_PALETTE
 from cell_gen.config import VACUOLE_COUNT, VACUOLE_RADIUS_UM
@@ -140,7 +142,7 @@ def generate_vacuoles(
             return False
 
         # Get ellipse pixel coordinates
-        rr, cc = draw.ellipse(cy, cx, ry, rx, shape=(h, w))
+        rr, cc = draw.ellipse(cy, cx, ry, rx, shape=(h, w))  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]  # skimage.draw.ellipse has no type stubs
 
         # Check that all ellipse pixels are in valid region
         if not np.all(valid_region[rr, cc]):
@@ -234,7 +236,11 @@ def render_vacuoles(
 
     # Outline colour: cytoplasm colour darkened by ~20%
     cyto_colour: RGB = CELL_PALETTE[vac_type]["cytoplasm"]
-    outline_colour: RGB = tuple(int(c * 0.8) for c in cyto_colour)  # type: ignore[assignment]
+    outline_colour: RGB = (
+        int(cyto_colour[0] * 0.8),
+        int(cyto_colour[1] * 0.8),
+        int(cyto_colour[2] * 0.8),
+    )
 
     for vac in vacuoles:
         cx = round(vac.x)
@@ -279,7 +285,7 @@ def _draw_filled_ellipse(
         return
 
     # skimage.draw.ellipse draws within the full image, centered at (cy, cx)
-    rr, cc = draw.ellipse(  # type: ignore[call-arg]
+    rr, cc = draw.ellipse(  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]  # skimage.draw.ellipse has no type stubs
         cy, cx, ry, rx, shape=(h, w)
     )
 

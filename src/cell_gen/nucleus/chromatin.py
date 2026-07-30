@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import numpy as np
 import numpy.typing as npt
-from scipy.ndimage import zoom  # type: ignore[import-not-found]
+from scipy.ndimage import (
+    zoom,  # pyright: ignore[reportMissingImports, reportUnknownVariableType]  # scipy has no PEP 561 stubs
+)
 
 from cell_gen.config import CHROMATIN_PARAMS
 from cell_gen.types import BoolArray, UInt8Array, WBCType

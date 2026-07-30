@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import numpy as np
 import numpy.typing as npt
-from scipy.ndimage import binary_erosion, gaussian_filter  # type: ignore[import-untyped]
+from scipy.ndimage import (  # pyright: ignore[reportMissingTypeStubs]  # scipy has no PEP 561 stubs
+    binary_erosion,  # pyright: ignore[reportUnknownVariableType]
+    gaussian_filter,  # pyright: ignore[reportUnknownVariableType]
+)
 
 from cell_gen.config import (
     DOF_SIGMA_BACKGROUND,

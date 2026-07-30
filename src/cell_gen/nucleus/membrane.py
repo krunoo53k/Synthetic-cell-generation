@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import numpy as np
-from scipy.ndimage import binary_erosion  # type: ignore[import-not-found]
+from scipy.ndimage import (
+    binary_erosion,  # pyright: ignore[reportMissingImports, reportUnknownVariableType]  # scipy has no PEP 561 stubs
+)
 
 from cell_gen.types import BoolArray, UInt8Array
 
@@ -32,11 +34,11 @@ def render_nuclear_membrane(
     struct = np.zeros((5, 5), dtype=bool)
     yy, xx = np.ogrid[:5, :5]
     struct[(yy - 2) ** 2 + (xx - 2) ** 2 <= 4] = True
-    eroded = binary_erosion(nucleus_mask, structure=struct)
-    boundary = nucleus_mask & ~eroded  # pyright: ignore[reportOperatorIssue]
+    eroded = binary_erosion(nucleus_mask, structure=struct)  # pyright: ignore[reportUnknownVariableType]  # scipy.ndimage return type unknown
+    boundary = nucleus_mask & ~eroded  # pyright: ignore[reportOperatorIssue, reportUnknownVariableType]  # boolean op on unknown-typed array
 
     # Render membrane at boundary — vectorized
-    membrane[boundary, :3] = color  # type: ignore[index]
+    membrane[boundary, :3] = color  # pyright: ignore[reportUnknownMemberType]  # boolean indexing on unknown-typed array
     membrane[boundary, 3] = 255
 
     return membrane

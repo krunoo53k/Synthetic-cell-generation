@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Final
+from typing import Any, Final
 
 import numpy as np
 import numpy.typing as npt
@@ -76,8 +76,7 @@ def apply_ground_glass_texture(
             break
 
     # Generate Perlin noise at the specified spatial frequency
-    # pyright: ignore[reportUnknownVariableType] — perlin_numpy has no stubs
-    perlin_noise: npt.NDArray[np.floating[np.float64]] = (  # type: ignore[assignment]
+    perlin_noise: npt.NDArray[np.floating[Any]] = (  # pyright: ignore[reportUnknownVariableType]  # perlin_numpy has no stubs
         generate_fractal_noise_2d(
             shape=(h, w),
             res=(res_x, res_y),
@@ -88,12 +87,12 @@ def apply_ground_glass_texture(
     )
 
     # Normalise to [0, 1]
-    perlin_min = float(np.min(perlin_noise))  # type: ignore[reportUnknownArgumentType]
-    perlin_max = float(np.max(perlin_noise))  # type: ignore[reportUnknownArgumentType]
+    perlin_min = float(np.min(perlin_noise))  # pyright: ignore[reportUnknownArgumentType]  # numpy min on unknown-typed array
+    perlin_max = float(np.max(perlin_noise))  # pyright: ignore[reportUnknownArgumentType]  # numpy max on unknown-typed array
     if perlin_max > perlin_min:
-        perlin_noise = (perlin_noise - perlin_min) / (perlin_max - perlin_min)  # type: ignore[reportOperatorCheck]
+        perlin_noise = (perlin_noise - perlin_min) / (perlin_max - perlin_min)  # pyright: ignore[reportOperatorIssue]  # numpy arithmetic on unknown-typed array
     else:
-        perlin_noise = np.zeros_like(perlin_noise)  # type: ignore[reportUnknownArgumentType]
+        perlin_noise = np.zeros_like(perlin_noise)  # pyright: ignore[reportUnknownArgumentType]  # numpy zeros_like on unknown-typed array
 
     # Amplitude: 10-15% variation
     amp = 0.12  # mid-range of 10-15%
@@ -102,15 +101,18 @@ def apply_ground_glass_texture(
     # Vectorized application to masked pixels only (pyright: ignore[reportUnknownArgumentType])
     mask_coords = np.argwhere(mask)
     if len(mask_coords) > 0:
-        offsets = perlin_noise[mask_coords[:, 0], mask_coords[:, 1]]  # type: ignore[index]
+        offsets = perlin_noise[mask_coords[:, 0], mask_coords[:, 1]]  # pyright: ignore[reportUnknownVariableType]  # indexing on unknown-typed array
         for c in range(3):
-            channel = result[mask_coords[:, 0], mask_coords[:, 1], c].astype(  # type: ignore[index]
+            channel = result[mask_coords[:, 0], mask_coords[:, 1], c].astype(  # pyright: ignore[reportUnknownMemberType]  # indexing on unknown-typed array
                 np.float64
             )
-            new_val = channel + offsets * noise_amp  # type: ignore[operator]
-            # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
-            clipped = np.clip(np.round(new_val.astype(np.float64)), 0, 255)  # type: ignore[reportUnknownArgumentType]
-            result[mask_coords[:, 0], mask_coords[:, 1], c] = clipped.astype(  # type: ignore[index]
+            new_val = channel + offsets * noise_amp  # pyright: ignore[reportOperatorIssue]  # numpy arithmetic on unknown-typed array
+            clipped: npt.NDArray[np.float64] = np.clip(  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]  # numpy clip on unknown-typed array
+                np.round(new_val.astype(np.float64)),
+                0,
+                255,  # pyright: ignore[reportUnknownArgumentType]  # numpy round on unknown-typed array
+            )
+            result[mask_coords[:, 0], mask_coords[:, 1], c] = clipped.astype(  # pyright: ignore[reportUnknownMemberType]  # indexing on unknown-typed array
                 np.uint8
             )
 

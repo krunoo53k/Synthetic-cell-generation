@@ -4,7 +4,9 @@ from typing import Final
 
 import numpy as np
 import numpy.typing as npt
-from skimage import draw  # type: ignore[reportUnknownVariableType]
+from skimage import (
+    draw,  # pyright: ignore[reportMissingImports, reportUnknownVariableType]  # skimage has no type stubs
+)
 
 from cell_gen.types import RGBA, RenderScale, WBCType
 
@@ -103,7 +105,7 @@ def render_perinuclear_hof(
 
     # Create Hof mask
     hof_mask = np.zeros((h, w), dtype=np.bool_)
-    hof_mask[rr, cc] = True  # pyright: ignore[index]
+    hof_mask[rr, cc] = True  # pyright: ignore[reportUnknownMemberType]  # draw.ellipse returns unknown-typed arrays
 
     # Apply only where cytoplasm exists
     apply_mask = hof_mask & cytoplasm_mask
@@ -115,7 +117,7 @@ def render_perinuclear_hof(
         else:
             base_color = (200, 216, 232, 255)
 
-        hof_color: RGBA = (  # type: ignore[assignment]
+        hof_color: RGBA = (
             min(255, int(base_color[0] * _HOF_LIGHTEN_FACTOR)),
             min(255, int(base_color[1] * _HOF_LIGHTEN_FACTOR)),
             min(255, int(base_color[2] * _HOF_LIGHTEN_FACTOR)),
@@ -126,9 +128,12 @@ def render_perinuclear_hof(
             channel = image[coords[:, 0], coords[:, 1], c].astype(np.float64)
             # Blend: 60% hof colour, 40% cytoplasm
             blended = channel * 0.4 + hof_color[c] * 0.6
-            # pyright: ignore[reportUnknownArgumentType]
-            clipped = np.clip(np.round(blended), 0, 255)  # type: ignore[reportUnknownArgumentType]
-            image[coords[:, 0], coords[:, 1], c] = clipped.astype(  # type: ignore[index]
+            clipped: npt.NDArray[np.float64] = np.clip(  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]  # numpy clip on unknown-typed array
+                np.round(blended),
+                0,
+                255,  # pyright: ignore[reportUnknownArgumentType]  # numpy round on unknown-typed array
+            )
+            image[coords[:, 0], coords[:, 1], c] = clipped.astype(  # pyright: ignore[reportUnknownMemberType]  # indexing on unknown-typed array
                 np.uint8
             )
         # Set alpha on hof region

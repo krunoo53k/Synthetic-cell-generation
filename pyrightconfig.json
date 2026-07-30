@@ -1,0 +1,24 @@
+{
+  "include": ["src"],
+  "exclude": [
+    "tests",
+    "scripts",
+    "outputs",
+    ".venv",
+    "**/__pycache__"
+  ],
+  "pythonVersion": "3.11",
+  "typeCheckingMode": "strict",
+  "reportMissingImports": "error",
+  "reportUnusedImport": "error",
+  "reportMissingTypeStubs": false,
+  "reportUnknownVariableType": "warning",
+  "reportUnknownArgumentType": "warning",
+  "reportUnknownMemberType": "warning",
+  "reportUnknownParameterType": false,
+  "reportUnknownLambdaType": false,
+  "reportPrivateUsage": "warning",
+  "reportUnusedFunction": "warning",
+  "reportUnusedVariable": "warning",
+  "reportOperatorIssue": "warning"
+}
