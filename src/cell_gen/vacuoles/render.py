@@ -49,6 +49,11 @@ def generate_vacuoles(
     the biological observation that monocyte vacuoles tend to form near
     the cell periphery.
 
+    Each vacuole is constrained to:
+    - Lie fully inside the cytoplasm mask (entire ellipse within cytoplasm).
+    - Not overlap the nucleus (entire ellipse outside nucleus).
+    - Not overlap other placed vacuoles.
+
     Args:
         cytoplasm_mask: Boolean mask of the cytoplasm region.
         nucleus_mask: Boolean mask of the nucleus region (excluded).
@@ -75,20 +80,21 @@ def generate_vacuoles(
     radius_px_min = max(2.0, radius_px_min)
     radius_px_max = max(radius_px_min + 2.0, radius_px_max)
 
-    # Get valid cytoplasm pixel coordinates
-    valid_pixels: npt.NDArray[np.intp] = np.argwhere(cytoplasm_mask & ~nucleus_mask)
+    # Valid region: cytoplasm excluding nucleus
+    valid_region = cytoplasm_mask & ~nucleus_mask
+    h, w = valid_region.shape
+
+    # Get valid cytoplasm pixel coordinates for sampling
+    valid_pixels: npt.NDArray[np.intp] = np.argwhere(valid_region)
     if len(valid_pixels) == 0:
         return []
 
     # Compute nucleus centre for periphery bias
     nucleus_centre = _compute_nucleus_centre(nucleus_mask)
     if nucleus_centre is None:
-        nucleus_centre = (
-            float(cytoplasm_mask.shape[1]) / 2.0,
-            float(cytoplasm_mask.shape[0]) / 2.0,
-        )
+        nucleus_centre = (float(w) / 2.0, float(h) / 2.0)
 
-    # Classify pixels by distance from nucleus centre
+    # Classify pixels by distance from nucleus centre for periphery bias
     distances = np.sqrt(
         (valid_pixels[:, 1] - nucleus_centre[0]) ** 2
         + (valid_pixels[:, 0] - nucleus_centre[1]) ** 2
@@ -99,31 +105,96 @@ def generate_vacuoles(
 
     periphery_indices: npt.NDArray[np.intp] = np.where(periphery_mask)[0]
 
+    # Track placed vacuoles to prevent overlap
+    placed_mask: npt.NDArray[np.bool_] = np.zeros((h, w), dtype=np.bool_)
+
     vacuoles: list[Vacuole] = []
     n_periphery = int(count * _PERIPHERY_BIAS)
     n_random = count - n_periphery
 
-    for _ in range(n_periphery):
-        if len(periphery_indices) > 0:
-            idx: int = int(rng.choice(periphery_indices))
-        elif len(valid_pixels) > 0:
-            idx = int(rng.integers(len(valid_pixels)))
-        else:
-            break
-        vy, vx = valid_pixels[idx]
-        radius = float(radius_px_min + rng.uniform(0, radius_px_max - radius_px_min))
-        aspect = float(rng.uniform(0.8, 1.2))
-        vacuoles.append(Vacuole(x=float(vx), y=float(vy), radius=radius, aspect=aspect))
+    def _try_place_vacuole(
+        candidate_vx: float,
+        candidate_vy: float,
+        candidate_radius: float,
+        candidate_aspect: float,
+    ) -> bool:
+        """Check if a vacuole at the given position fits without overlap.
 
+        Args:
+            candidate_vx: X coordinate of vacuole center.
+            candidate_vy: Y coordinate of vacuole center.
+            candidate_radius: Major axis radius.
+            candidate_aspect: Aspect ratio (minor/major).
+
+        Returns:
+            True if the vacuole fits within valid region and doesn't overlap
+            with already placed vacuoles.
+        """
+        rx = int(np.ceil(candidate_radius))
+        ry = int(np.ceil(candidate_radius * candidate_aspect))
+        cx = round(candidate_vx)
+        cy = round(candidate_vy)
+
+        # Check bounds
+        if cx - rx < 0 or cx + rx >= w or cy - ry < 0 or cy + ry >= h:
+            return False
+
+        # Get ellipse pixel coordinates
+        rr, cc = draw.ellipse(cy, cx, ry, rx, shape=(h, w))
+
+        # Check that all ellipse pixels are in valid region
+        if not np.all(valid_region[rr, cc]):
+            return False
+
+        # Check no overlap with placed vacuoles
+        if np.any(placed_mask[rr, cc]):
+            return False
+
+        # Mark pixels as placed
+        placed_mask[rr, cc] = True
+        return True
+
+    def _sample_vacuole(
+        use_periphery: bool,
+        max_attempts: int = 50,
+    ) -> Vacuole | None:
+        """Sample a single vacuole position with rejection sampling.
+
+        Args:
+            use_periphery: If True, prefer periphery pixels for placement.
+            max_attempts: Maximum rejection sampling attempts.
+
+        Returns:
+            A Vacuole if placement succeeds, None otherwise.
+        """
+        for _ in range(max_attempts):
+            if use_periphery and len(periphery_indices) > 0:
+                idx = int(rng.choice(periphery_indices))
+            elif len(valid_pixels) > 0:
+                idx = int(rng.integers(len(valid_pixels)))
+            else:
+                break
+
+            vy, vx = valid_pixels[idx]
+            radius = float(radius_px_min + rng.uniform(0, radius_px_max - radius_px_min))
+            aspect = float(rng.uniform(0.8, 1.2))
+
+            if _try_place_vacuole(float(vx), float(vy), radius, aspect):
+                return Vacuole(x=float(vx), y=float(vy), radius=radius, aspect=aspect)
+
+        return None
+
+    # Place periphery-biased vacuoles
+    for _ in range(n_periphery):
+        vacuole = _sample_vacuole(use_periphery=True)
+        if vacuole is not None:
+            vacuoles.append(vacuole)
+
+    # Place remaining vacuoles
     for _ in range(n_random):
-        if len(valid_pixels) > 0:
-            idx = int(rng.integers(len(valid_pixels)))
-        else:
-            break
-        vy, vx = valid_pixels[idx]
-        radius = float(radius_px_min + rng.uniform(0, radius_px_max - radius_px_min))
-        aspect = float(rng.uniform(0.8, 1.2))
-        vacuoles.append(Vacuole(x=float(vx), y=float(vy), radius=radius, aspect=aspect))
+        vacuole = _sample_vacuole(use_periphery=False)
+        if vacuole is not None:
+            vacuoles.append(vacuole)
 
     return vacuoles
 
