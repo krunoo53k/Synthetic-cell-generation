@@ -475,16 +475,17 @@ def _alpha_over(
     src: npt.NDArray[np.float64] | npt.NDArray[np.uint8],
     dst: npt.NDArray[np.float64] | npt.NDArray[np.uint8],
 ) -> npt.NDArray[np.float64]:
-    """Alpha-over compositing (premultiplied Porter-Duff "over" operator).
+    """Alpha-over compositing (straight-alpha Porter-Duff "over" operator).
 
-    Thin wrapper around imaging.alpha_over.
+    Thin wrapper around imaging.alpha_over that returns straight (un-premultiplied)
+    RGBA with values in [0, 255].
 
     Args:
         src: Source (foreground) RGBA array.
         dst: Destination (background) RGBA array.
 
     Returns:
-        Composited RGBA array (float64).
+        Composited RGBA array (float64) in straight (un-premultiplied) form.
     """
     return _imaging_alpha_over(src=src, dst=dst)
 

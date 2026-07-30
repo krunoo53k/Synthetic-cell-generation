@@ -62,8 +62,11 @@ def test_vacuoles_lie_inside_cytoplasm(rng: np.random.Generator) -> None:
         cx = round(vac.x)
         cy = round(vac.y)
 
-        if cx - rx < 0 or cx + rx >= w or cy - ry < 0 or cy + ry >= h:
-            continue
+        assert cx - rx >= 0 and cx + rx < w and cy - ry >= 0 and cy + ry < h, (
+            f"Vacuole at ({vac.x}, {vac.y}) with radius {vac.radius} and aspect {vac.aspect} "
+            f"has bounding box outside image: "
+            f"cx={cx}, cy={cy}, rx={rx}, ry={ry}, image={w}x{h}"
+        )
 
         rr, cc = draw.ellipse(cy, cx, ry, rx, shape=(h, w))
         assert np.all(cytoplasm_mask[rr, cc]), (
@@ -95,8 +98,11 @@ def test_vacuoles_do_not_overlap_nucleus(rng: np.random.Generator) -> None:
         cx = round(vac.x)
         cy = round(vac.y)
 
-        if cx - rx < 0 or cx + rx >= w or cy - ry < 0 or cy + ry >= h:
-            continue
+        assert cx - rx >= 0 and cx + rx < w and cy - ry >= 0 and cy + ry < h, (
+            f"Vacuole at ({vac.x}, {vac.y}) with radius {vac.radius} and aspect {vac.aspect} "
+            f"has bounding box outside image: "
+            f"cx={cx}, cy={cy}, rx={rx}, ry={ry}, image={w}x{h}"
+        )
 
         rr, cc = draw.ellipse(cy, cx, ry, rx, shape=(h, w))
         assert not np.any(nucleus_mask[rr, cc]), f"Vacuole at ({vac.x}, {vac.y}) overlaps nucleus"
@@ -256,8 +262,11 @@ def test_vacuoles_respect_small_cytoplasm(rng: np.random.Generator) -> None:
         cx = round(vac.x)
         cy = round(vac.y)
 
-        if cx - rx < 0 or cx + rx >= w or cy - ry < 0 or cy + ry >= h:
-            continue
+        assert cx - rx >= 0 and cx + rx < w and cy - ry >= 0 and cy + ry < h, (
+            f"Vacuole at ({vac.x}, {vac.y}) with radius {vac.radius} and aspect {vac.aspect} "
+            f"has bounding box outside image: "
+            f"cx={cx}, cy={cy}, rx={rx}, ry={ry}, image={w}x{h}"
+        )
 
         rr, cc = draw.ellipse(cy, cx, ry, rx, shape=(h, w))
         assert np.all(cytoplasm_mask[rr, cc])

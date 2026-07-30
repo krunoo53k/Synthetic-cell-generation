@@ -33,8 +33,7 @@ def generate_fractal_noise_2d(
     Returns:
         Noise array of shape (height, width) with values in [0, 1].
     """
-    # pyright: ignore[reportMissingTypeStubs, reportUnknownVariableType]
-    from perlin_numpy import (
+    from perlin_numpy import (  # pyright: ignore[reportMissingImports]
         generate_fractal_noise_2d as _perlin_gen,  # type: ignore[import-not-found]
     )
 

@@ -115,12 +115,16 @@ def crop_alpha_bbox(
 ) -> tuple[int, int, int, int]:
     """Compute the bounding box of non-transparent pixels.
 
+    If the alpha channel is entirely empty (all zeros), returns the full
+    image bounding box (0, H, 0, W).
+
     Args:
         image: RGBA image array (H, W, 4) uint8.
 
     Returns:
         Tuple of (y_min, y_max, x_min, x_max) bounding box of
-        pixels with alpha > 0.
+        pixels with alpha > 0. Returns the full image dimensions
+        when no non-transparent pixels exist.
     """
     alpha = image[:, :, 3].astype(np.bool_)
     rows = np.any(alpha, axis=1)
