@@ -17,6 +17,7 @@ import json
 import sys
 import time
 import tracemalloc
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -84,21 +85,26 @@ def _measure_single(
 
     for run_idx in range(runs):
         seed = 1000 + run_idx
+        tracing = False
         if track_memory:
             tracemalloc.start()
-        t0 = time.perf_counter()
-        generate_single_cell(
-            wbc_type=wbc_type,
-            image_size=(size, size),
-            rng=np.random.default_rng(seed=seed),
-            apply_microscopy=microscopy,
-        )
-        elapsed = time.perf_counter() - t0
-        times.append(elapsed)
-        if track_memory:
-            _current, peak = tracemalloc.get_traced_memory()
-            tracemalloc.stop()
-            peak_mem_mb = max(peak_mem_mb, peak / (1024 * 1024))
+            tracing = True
+        try:
+            t0 = time.perf_counter()
+            generate_single_cell(
+                wbc_type=wbc_type,
+                image_size=(size, size),
+                rng=np.random.default_rng(seed=seed),
+                apply_microscopy=microscopy,
+            )
+            elapsed = time.perf_counter() - t0
+            times.append(elapsed)
+            if track_memory:
+                _current, peak = tracemalloc.get_traced_memory()
+                peak_mem_mb = max(peak_mem_mb, peak / (1024 * 1024))
+        finally:
+            if tracing:
+                tracemalloc.stop()
 
     return {
         "name": wbc_type.value,
@@ -123,21 +129,26 @@ def _measure_smear(
 
     for run_idx in range(runs):
         seed = 2000 + run_idx
+        tracing = False
         if track_memory:
             tracemalloc.start()
-        t0 = time.perf_counter()
-        generate_blood_smear(
-            image_size=(size, size),
-            cell_counts=_FIXED_SMEAR_COUNTS,
-            rbc_count=rbc_count,
-            rng=np.random.default_rng(seed=seed),
-        )
-        elapsed = time.perf_counter() - t0
-        times.append(elapsed)
-        if track_memory:
-            _current, peak = tracemalloc.get_traced_memory()
-            tracemalloc.stop()
-            peak_mem_mb = max(peak_mem_mb, peak / (1024 * 1024))
+            tracing = True
+        try:
+            t0 = time.perf_counter()
+            generate_blood_smear(
+                image_size=(size, size),
+                cell_counts=_FIXED_SMEAR_COUNTS,
+                rbc_count=rbc_count,
+                rng=np.random.default_rng(seed=seed),
+            )
+            elapsed = time.perf_counter() - t0
+            times.append(elapsed)
+            if track_memory:
+                _current, peak = tracemalloc.get_traced_memory()
+                peak_mem_mb = max(peak_mem_mb, peak / (1024 * 1024))
+        finally:
+            if tracing:
+                tracemalloc.stop()
 
     return {
         "name": "blood_smear",
@@ -254,6 +265,9 @@ def main() -> None:
     # Write JSON if requested
     if args.json_path:
         output = {
+            "timestamp": datetime.now(UTC).isoformat(),
+            "python_version": sys.version,
+            "numpy_version": np.__version__,
             "mode": args.mode,
             "size": args.size,
             "runs": args.runs,

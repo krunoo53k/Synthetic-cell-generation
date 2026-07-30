@@ -95,7 +95,7 @@ def main() -> None:
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
     microscopy_mode = "microscopy" if args.microscopy else "raw"
-    manifest: list[dict[str, str]] = []
+    manifest: list[dict[str, object]] = []
 
     for wbc_type in cell_types:
         for seed in seeds:
@@ -117,9 +117,9 @@ def main() -> None:
                 manifest.append(
                     {
                         "cell_type": wbc_type.value,
-                        "seed": str(seed),
-                        "size": str(size),
-                        "microscopy": str(args.microscopy),
+                        "seed": seed,
+                        "size": size,
+                        "microscopy": args.microscopy,
                         "filename": filename,
                     }
                 )
