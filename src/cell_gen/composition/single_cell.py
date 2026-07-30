@@ -27,6 +27,7 @@ from cell_gen.cytoplasm.hof import render_perinuclear_hof
 from cell_gen.cytoplasm.texture import apply_ground_glass_texture
 from cell_gen.granules.placement import place_granules
 from cell_gen.granules.render import render_granules
+from cell_gen.imaging import alpha_over as _imaging_alpha_over
 from cell_gen.microscopy.artifacts import apply_artifacts
 from cell_gen.microscopy.depth_of_field import apply_depth_of_field_blur
 from cell_gen.microscopy.illumination import apply_illumination
@@ -474,10 +475,9 @@ def _alpha_over(
     src: npt.NDArray[np.float64] | npt.NDArray[np.uint8],
     dst: npt.NDArray[np.float64] | npt.NDArray[np.uint8],
 ) -> npt.NDArray[np.float64]:
-    """Alpha-over compositing (Porter-Duff "over" operator).
+    """Alpha-over compositing (premultiplied Porter-Duff "over" operator).
 
-    src and dst are (H, W, 4) RGBA arrays with values in [0, 255].
-    Returns (H, W, 4) float64 with values in [0, 255].
+    Thin wrapper around imaging.alpha_over.
 
     Args:
         src: Source (foreground) RGBA array.
@@ -486,29 +486,7 @@ def _alpha_over(
     Returns:
         Composited RGBA array (float64).
     """
-    src_f = src.astype(np.float64)
-    dst_f = dst.astype(np.float64)
-
-    src_rgb = src_f[:, :, :3]
-    src_a = src_f[:, :, 3] / 255.0
-    dst_rgb = dst_f[:, :, :3]
-    dst_a = dst_f[:, :, 3] / 255.0
-
-    # Over operator (broadcast src_a to 3 channels)
-    src_a_3 = src_a[:, :, np.newaxis]
-    dst_a_3 = dst_a[:, :, np.newaxis]
-    result_a = src_a + dst_a * (1.0 - src_a)
-    result_rgb = src_rgb * src_a_3 + dst_rgb * dst_a_3 * (1.0 - src_a_3)
-
-    # Un-premultiply: divide by result alpha
-    safe_a = np.where(result_a > 0, result_a, 1.0)
-    result_rgb = result_rgb / safe_a[:, :, np.newaxis]
-
-    result = np.zeros((*src_f.shape[:2], 4), dtype=np.float64)
-    result[:, :, :3] = result_rgb
-    result[:, :, 3] = result_a * 255.0
-
-    return result
+    return _imaging_alpha_over(src=src, dst=dst)
 
 
 # ---------------------------------------------------------------------------

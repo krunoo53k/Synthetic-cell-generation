@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import numpy as np
 import numpy.typing as npt
-from skimage import transform  # type: ignore[reportUnknownVariableType]
 
 from cell_gen.color.palette import BACKGROUND
 from cell_gen.color.stain import (
@@ -24,6 +23,13 @@ from cell_gen.config import (
     RBC_DIAMETER_UM_MIN,
     WBC_DIAMETER_UM,
     single_cell_render_scale,
+)
+from cell_gen.imaging import (
+    alpha_over_region,
+    resize_mask,
+    resize_rgba,
+    rotate_mask,
+    rotate_rgba,
 )
 from cell_gen.microscopy.artifacts import apply_artifacts
 from cell_gen.microscopy.depth_of_field import apply_depth_of_field_blur
@@ -409,28 +415,15 @@ def _alpha_over_region(
         y_off, y_end: Y range in the full image.
         x_off, x_end: X range in the full image.
     """
-    # Ensure src and dst have matching shapes (clip src if needed)
-    dh, dw = dst.shape[:2]
-    sh, sw = src.shape[:2]
-    if sh != dh or sw != dw:
-        # Clip src to match dst dimensions
-        src = src[:dh, :dw]
-
-    src_rgb = src[:, :, :3]
-    src_a = src[:, :, 3] / 255.0
-    dst_rgb = dst[:, :, :3]
-    dst_a = dst[:, :, 3] / 255.0
-
-    src_a_3 = src_a[:, :, np.newaxis]
-    dst_a_3 = dst_a[:, :, np.newaxis]
-    result_a = src_a + dst_a * (1.0 - src_a)
-    result_rgb = src_rgb * src_a_3 + dst_rgb * dst_a_3 * (1.0 - src_a_3)
-
-    safe_a = np.where(result_a > 0, result_a, 1.0)
-    result_rgb = result_rgb / safe_a[:, :, np.newaxis]
-
-    image[y_off:y_end, x_off:x_end, :3] = np.clip(np.round(result_rgb), 0, 255).astype(np.uint8)
-    image[y_off:y_end, x_off:x_end, 3] = np.clip(np.round(result_a * 255), 0, 255).astype(np.uint8)
+    alpha_over_region(
+        src=src,
+        dst=dst,
+        image=image,
+        y_off=y_off,
+        y_end=y_end,
+        x_off=x_off,
+        x_end=x_end,
+    )
 
 
 def _resize_cell(
@@ -456,40 +449,11 @@ def _resize_cell(
         Resized RGBA image centered in a transparent canvas of size
         (target_diameter_px * 2, target_diameter_px * 2, 4).
     """
-    h, w = cell.shape[:2]
-
-    if cell_bbox is not None:
-        y_min, y_max, x_min, x_max = cell_bbox
-    else:
-        # Find the bounding box of non-transparent pixels
-        alpha = cell[:, :, 3].astype(np.bool_)
-        rows = np.any(alpha, axis=1)
-        cols = np.any(alpha, axis=0)
-        y_min, y_max = np.argmax(rows), h - np.argmax(rows[::-1])
-        x_min, x_max = np.argmax(cols), w - np.argmax(cols[::-1])
-
-    # Crop to cell content
-    cell_crop = cell[y_min:y_max, x_min:x_max]
-
-    # Resize to target diameter (square)
-    new_size = max(target_diameter_px, 4)
-    resized = transform.resize(  # type: ignore[assignment]
-        cell_crop.astype(np.float64) / 255.0,
-        (new_size, new_size, 4),
-        order=1,
-        mode="constant",
-        cval=0,
-        anti_aliasing=True,
+    return resize_rgba(
+        image=cell,
+        target_size=target_diameter_px,
+        bbox=cell_bbox,
     )
-    resized = np.clip(np.round(resized * 255), 0, 255).astype(np.uint8)  # type: ignore[assignment]
-
-    # Center in a larger canvas for rotation margin
-    canvas_size = new_size * 2
-    canvas = np.zeros((canvas_size, canvas_size, 4), dtype=np.uint8)
-    offset = (canvas_size - new_size) // 2
-    canvas[offset : offset + new_size, offset : offset + new_size] = resized
-
-    return canvas
 
 
 def _resize_mask(
@@ -517,45 +481,11 @@ def _resize_mask(
         Resized boolean mask centered in a canvas of size
         (target_diameter_px * 2, target_diameter_px * 2).
     """
-    h, w = mask.shape
-
-    if cell_bbox is not None:
-        y_min, y_max, x_min, x_max = cell_bbox
-    else:
-        # Find the bounding box of True pixels
-        rows = np.any(mask, axis=1)
-        cols = np.any(mask, axis=0)
-        y_min, y_max = np.argmax(rows), h - np.argmax(rows[::-1])
-        x_min, x_max = np.argmax(cols), w - np.argmax(cols[::-1])
-
-    # Crop to content
-    mask_crop = mask[y_min:y_max, x_min:x_max]
-
-    # Handle empty crop (e.g. all-False mask)
-    if mask_crop.size == 0:
-        new_size = max(target_diameter_px, 4)
-        canvas_size = new_size * 2
-        return np.zeros((canvas_size, canvas_size), dtype=np.bool_)
-
-    # Resize with nearest-neighbour (order=0)
-    new_size = max(target_diameter_px, 4)
-    resized = transform.resize(  # type: ignore[assignment]
-        mask_crop.astype(np.float64),
-        (new_size, new_size),
-        order=0,
-        mode="constant",
-        cval=0,
-        anti_aliasing=False,
+    return resize_mask(
+        mask=mask,
+        target_size=target_diameter_px,
+        bbox=cell_bbox,
     )
-    resized_bool = resized > 0.5
-
-    # Center in a larger canvas for rotation margin
-    canvas_size = new_size * 2
-    canvas = np.zeros((canvas_size, canvas_size), dtype=np.bool_)
-    offset = (canvas_size - new_size) // 2
-    canvas[offset : offset + new_size, offset : offset + new_size] = resized_bool
-
-    return canvas
 
 
 def _rotate_mask(
@@ -574,14 +504,7 @@ def _rotate_mask(
     Returns:
         Rotated boolean mask (same shape as input).
     """
-    from scipy.ndimage import rotate  # type: ignore[import-not-found]
-
-    angle_deg = np.degrees(angle)
-
-    rotated = rotate(
-        mask.astype(np.float64), angle_deg, reshape=False, order=0, mode="constant", cval=0
-    )
-    return rotated > 0.5
+    return rotate_mask(mask=mask, angle=angle)
 
 
 def _rotate_image(
@@ -600,22 +523,7 @@ def _rotate_image(
     Returns:
         Rotated RGBA image (same shape as input).
     """
-    from scipy.ndimage import rotate  # type: ignore[import-not-found]
-
-    angle_deg = np.degrees(angle)
-
-    # Rotate RGB and alpha separately
-    rgb = image[:, :, :3].astype(np.float64)
-    alpha = image[:, :, 3:4].astype(np.float64)
-
-    rgb_rotated = rotate(rgb, angle_deg, reshape=False, order=1, mode="constant", cval=0)
-    alpha_rotated = rotate(alpha, angle_deg, reshape=False, order=1, mode="constant", cval=0)
-
-    result = np.zeros_like(image)
-    result[:, :, :3] = np.clip(np.round(rgb_rotated), 0, 255).astype(np.uint8)
-    result[:, :, 3] = np.clip(np.round(alpha_rotated).squeeze(axis=2), 0, 255).astype(np.uint8)
-
-    return result
+    return rotate_rgba(image=image, angle=angle)
 
 
 def _apply_gaussian_noise(

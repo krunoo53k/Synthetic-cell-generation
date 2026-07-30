@@ -2,19 +2,20 @@ from __future__ import annotations
 
 import numpy as np
 
-from cell_gen.config import DEFAULT_RENDER_SCALE
+from cell_gen.config import (
+    DEFAULT_RENDER_SCALE,
+    STAIN_NOISE_SIGMA_MAX,
+    STAIN_NOISE_SIGMA_MIN,
+    STAIN_PRECIPITATE_COLOR,
+    STAIN_PRECIPITATE_COUNT_MAX,
+    STAIN_PRECIPITATE_COUNT_MIN,
+    STAIN_PRECIPITATE_OPACITY_MAX,
+    STAIN_PRECIPITATE_OPACITY_MIN,
+    STAIN_PRECIPITATE_SIZE_UM_MAX,
+    STAIN_PRECIPITATE_SIZE_UM_MIN,
+    UNEVEN_STAIN_BRIGHTNESS_VAR,
+)
 from cell_gen.types import RGB, RenderScale, UInt8Array
-
-_STAIN_PRECIPITATE_COLOR: RGB = (16, 8, 32)
-_GAUSSIAN_NOISE_SIGMA_MIN: float = 5.0
-_GAUSSIAN_NOISE_SIGMA_MAX: float = 10.0
-_STAIN_PRECIPITATE_COUNT_MIN: int = 5
-_STAIN_PRECIPITATE_COUNT_MAX: int = 20
-_STAIN_PRECIPITATE_SIZE_UM_MIN: float = 0.5
-_STAIN_PRECIPITATE_SIZE_UM_MAX: float = 2.0
-_STAIN_PRECIPITATE_OPACITY_MIN: float = 0.3
-_STAIN_PRECIPITATE_OPACITY_MAX: float = 0.8
-_UNEVEN_STAIN_BRIGHTNESS_VAR: float = 0.05
 
 
 def apply_gaussian_noise(
@@ -28,13 +29,13 @@ def apply_gaussian_noise(
         image: Input image array (H, W, 3 or H, W, 4) in uint8.
         rng: Random number generator.
         sigma: Noise standard deviation per channel. Defaults to
-            uniform random in [_GAUSSIAN_NOISE_SIGMA_MIN, _GAUSSIAN_NOISE_SIGMA_MAX].
+            uniform random in [STAIN_NOISE_SIGMA_MIN, STAIN_NOISE_SIGMA_MAX].
 
     Returns:
         Noised image (uint8, clipped to [0, 255]).
     """
     if sigma is None:
-        sigma = float(rng.uniform(_GAUSSIAN_NOISE_SIGMA_MIN, _GAUSSIAN_NOISE_SIGMA_MAX))
+        sigma = float(rng.uniform(STAIN_NOISE_SIGMA_MIN, STAIN_NOISE_SIGMA_MAX))
     noise = rng.normal(0.0, sigma, (*image.shape[:2], 3)).astype(np.float64)
     result = image.astype(np.float64)
     result[:, :, :3] += noise
@@ -44,7 +45,7 @@ def apply_gaussian_noise(
 
 def apply_stain_precipitate(
     image: UInt8Array,
-    precipitate_color: RGB = _STAIN_PRECIPITATE_COLOR,
+    precipitate_color: RGB = STAIN_PRECIPITATE_COLOR,
     count: int | None = None,
     rng: np.random.Generator | None = None,
     render_scale: RenderScale | None = None,
@@ -55,7 +56,7 @@ def apply_stain_precipitate(
         image: Input image array (H, W, 3 or H, W, 4).
         precipitate_color: RGB colour of precipitate specks.
         count: Number of specks. Defaults to uniform random in
-            [_STAIN_PRECIPITATE_COUNT_MIN, _STAIN_PRECIPITATE_COUNT_MAX].
+            [STAIN_PRECIPITATE_COUNT_MIN, STAIN_PRECIPITATE_COUNT_MAX].
         rng: Random number generator.
         render_scale: Render scale for um-to-px conversion. Defaults to
             0.25 um/px if not provided.
@@ -66,7 +67,7 @@ def apply_stain_precipitate(
     if rng is None:
         rng = np.random.default_rng()
     if count is None:
-        count = int(rng.integers(_STAIN_PRECIPITATE_COUNT_MIN, _STAIN_PRECIPITATE_COUNT_MAX + 1))
+        count = int(rng.integers(STAIN_PRECIPITATE_COUNT_MIN, STAIN_PRECIPITATE_COUNT_MAX + 1))
     if render_scale is None:
         render_scale = DEFAULT_RENDER_SCALE
 
@@ -75,10 +76,8 @@ def apply_stain_precipitate(
     for _ in range(count):
         cx = int(rng.integers(0, w))  # pyright: ignore[reportUnknownArgumentType]
         cy = int(rng.integers(0, h))  # pyright: ignore[reportUnknownArgumentType]
-        radius_um = float(
-            rng.uniform(_STAIN_PRECIPITATE_SIZE_UM_MIN, _STAIN_PRECIPITATE_SIZE_UM_MAX)
-        )
-        opacity = float(rng.uniform(_STAIN_PRECIPITATE_OPACITY_MIN, _STAIN_PRECIPITATE_OPACITY_MAX))
+        radius_um = float(rng.uniform(STAIN_PRECIPITATE_SIZE_UM_MIN, STAIN_PRECIPITATE_SIZE_UM_MAX))
+        opacity = float(rng.uniform(STAIN_PRECIPITATE_OPACITY_MIN, STAIN_PRECIPITATE_OPACITY_MAX))
         r_px = max(1, int(render_scale.to_px(radius_um)))
         y_min = max(0, cy - r_px)
         y_max = min(h, cy + r_px + 1)
@@ -98,7 +97,7 @@ def apply_stain_precipitate(
 def apply_uneven_staining(
     image: UInt8Array,
     rng: np.random.Generator,
-    brightness_variation: float = _UNEVEN_STAIN_BRIGHTNESS_VAR,
+    brightness_variation: float = UNEVEN_STAIN_BRIGHTNESS_VAR,
 ) -> UInt8Array:
     """Apply low-frequency brightness gradient to simulate uneven staining.
 
