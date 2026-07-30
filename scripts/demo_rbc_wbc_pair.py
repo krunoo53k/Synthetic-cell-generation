@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 import numpy.typing as npt
@@ -314,10 +315,16 @@ def main() -> None:
 
         # Generate WBC at 512x512, then resize to display-appropriate size
         # (~200 px so it's prominent while keeping correct RBC proportion)
-        wbc = generate_single_cell(wbc_type, image_size=(512, 512), rng=rng, apply_microscopy=False)
+        wbc_raw = generate_single_cell(
+            wbc_type,
+            image_size=(512, 512),
+            rng=rng,
+            apply_microscopy=False,
+        )
+        wbc: UInt8Array = cast(UInt8Array, wbc_raw)
         display_wbc_diameter = 200
         wbc = resize_rgba(
-            image=wbc,  # type: ignore[arg-type]
+            image=wbc,
             target_size=display_wbc_diameter,
             canvas_size=display_wbc_diameter,
         )
