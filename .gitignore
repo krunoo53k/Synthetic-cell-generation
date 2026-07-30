@@ -224,3 +224,6 @@ outputs/
 
 # opencode plans (local scratch, not part of the codebase)
 .opencode/plans/
+
+# pyright audit report
+.pyright-audit.json
