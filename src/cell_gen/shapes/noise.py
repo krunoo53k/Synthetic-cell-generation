@@ -3,8 +3,7 @@ from __future__ import annotations
 import numpy as np
 import numpy.typing as npt
 
-# pyright: ignore[reportMissingTypeStubs]
-from perlin_numpy import generate_fractal_noise_2d  # type: ignore[import-not-found]
+from cell_gen.noise.fractal import generate_fractal_noise_2d
 
 __all__: list[str] = ["generate_perlin_noise"]
 
@@ -33,7 +32,7 @@ def generate_perlin_noise(
 
     for octave in range(octaves):
         freq = 2**octave
-        octave_noise = generate_fractal_noise_2d(  # pyright: ignore[reportUnknownVariableType]
+        octave_noise = generate_fractal_noise_2d(
             (n_points, 1),
             res=(freq, 1),
             octaves=1,
@@ -41,6 +40,6 @@ def generate_perlin_noise(
             lacunarity=2,
             rng=rng,
         )
-        noise = noise + octave_noise[:, 0] * amplitude * (1 - persistence) ** octave  # pyright: ignore[reportUnknownVariableType]
+        noise = noise + octave_noise[:, 0] * amplitude * (1 - persistence) ** octave
 
-    return noise  # pyright: ignore[reportUnknownVariableType]
+    return noise

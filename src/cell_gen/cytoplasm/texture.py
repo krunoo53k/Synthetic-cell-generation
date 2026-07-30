@@ -4,14 +4,12 @@ from typing import Final
 
 import numpy as np
 import numpy.typing as npt
-from perlin_numpy import (  # pyright: ignore[reportMissingImports]
-    generate_fractal_noise_2d,  # pyright: ignore[reportMissingTypeStubs, reportUnknownVariableType]
-)
 
 from cell_gen.config import (
     PERLIN_OCTAVES,
     PERLIN_PERSISTENCE,
 )
+from cell_gen.noise.fractal import generate_fractal_noise_2d
 from cell_gen.types import WBCType
 
 __all__: list[str] = ["apply_ground_glass_texture"]
