@@ -186,6 +186,11 @@ def _render_noise_overlay(
 
     Creates a fine dust-like appearance by applying small bright
     pixels across the cytoplasm region, rather than individual circles.
+
+    Uses a localized crop around the granule centres to avoid full-image
+    allocation. The crop is sized to include all granule centres plus the
+    Gaussian stamp half-size (8 px), ensuring density values match the
+    original full-image computation exactly.
     """
     h, w = image.shape[:2]
 
@@ -194,15 +199,31 @@ def _render_noise_overlay(
     if not centres:
         return
 
-    # Create a density map using Gaussian kernels
-    density: npt.NDArray[np.float64] = np.zeros((h, w), dtype=np.float64)
+    # Compute bounding box around all granule centres with stamp half-size
+    # padding. The stamp half-size is 8 px, so this ensures every granule
+    # that could influence any pixel in the crop is contained within it.
+    stamp_half = 8
+    y_min = max(0, min(cy for _, cy in centres) - stamp_half)
+    y_max = min(h, max(cy for _, cy in centres) + stamp_half + 1)
+    x_min = max(0, min(cx for cx, _ in centres) - stamp_half)
+    x_max = min(w, max(cx for cx, _ in centres) + stamp_half + 1)
+
+    local_h = y_max - y_min
+    local_w = x_max - x_min
+
+    # Create a local density map using Gaussian kernels
+    density: npt.NDArray[np.float64] = np.zeros((local_h, local_w), dtype=np.float64)
     sigma = 2.0
 
     for cx, cy in centres:  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
-        y_range = np.arange(max(0, cy - 8), min(h, cy + 9))
-        x_range = np.arange(max(0, cx - 8), min(w, cx + 9))
+        ly0 = max(0, cy - stamp_half - y_min)
+        ly1 = min(local_h, cy + stamp_half + 1 - y_min)
+        lx0 = max(0, cx - stamp_half - x_min)
+        lx1 = min(local_w, cx + stamp_half + 1 - x_min)
+        y_range = np.arange(ly0, ly1)
+        x_range = np.arange(lx0, lx1)
         yy, xx = np.meshgrid(y_range, x_range, indexing="ij")
-        gaussian = np.exp(-((yy - cy) ** 2 + (xx - cx) ** 2) / (2 * sigma**2))
+        gaussian = np.exp(-((yy - (cy - y_min)) ** 2 + (xx - (cx - x_min)) ** 2) / (2 * sigma**2))
         density[np.ix_(y_range, x_range)] += gaussian  # type: ignore[index]
 
     # Threshold and apply colour
@@ -210,7 +231,9 @@ def _render_noise_overlay(
     mask = density > threshold
 
     if np.any(mask):
-        coords = np.argwhere(mask)
+        coords_local = np.argwhere(mask)
+        # Convert to global coordinates, preserving row-major order
+        coords = coords_local + np.array([y_min, x_min], dtype=np.intp)
         for c in range(3):
             channel = image[coords[:, 0], coords[:, 1], c].astype(np.float64)
             # Apply base colour with noise-like variation
@@ -332,6 +355,10 @@ def _render_glow(
     Per SPEC §5.3: slight outward Gaussian blur, radius 1 px, opacity 0.3.
     Uses the granule's base colour for the glow tint.
 
+    Uses a localized crop around the granule to avoid full-image allocation.
+    The crop includes glow_radius + 4 px of padding so the Gaussian blur
+    at the crop boundaries matches the original full-image computation.
+
     Args:
         image: RGBA image array to render onto.
         pos: Granule position.
@@ -340,15 +367,27 @@ def _render_glow(
     """
     cx, cy = int(pos.x), int(pos.y)
     glow_radius = max(2, int(radius * 1.6))
+    pad = glow_radius + 4
 
-    # Create a circle mask for the glow region
-    glow_mask = np.zeros(image.shape[:2], dtype=np.float64)
-    yy, xx = np.ogrid[: image.shape[0], : image.shape[1]]
-    dist = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2)
+    h, w = image.shape[:2]
+    y0 = max(0, cy - pad)
+    y1 = min(h, cy + pad + 1)
+    x0 = max(0, cx - pad)
+    x1 = min(w, cx + pad + 1)
+
+    local_h = y1 - y0
+    local_w = x1 - x0
+
+    # Create a local circle mask for the glow region
+    glow_mask = np.zeros((local_h, local_w), dtype=np.float64)
+    yy, xx = np.ogrid[:local_h, :local_w]
+    dist = np.sqrt((xx - (cx - x0)) ** 2 + (yy - (cy - y0)) ** 2)
     glow_mask[dist <= glow_radius] = 1.0
 
-    # Apply Gaussian blur with sigma=1 for the glow effect
-    glow_blur = gaussian_filter(glow_mask, sigma=1.0)
+    # Apply Gaussian blur with sigma=1 for the glow effect on the local crop.
+    # mode='constant' with cval=0.0 ensures boundary behavior matches the
+    # original full-image version where glow_mask is 0 beyond the circle.
+    glow_blur = gaussian_filter(glow_mask, sigma=1.0, mode="constant", cval=0.0)
 
     # Normalize to [0, 1] and apply colour at 0.3 opacity
     max_val = glow_blur.max() if glow_blur.max() > 0 else 1.0
@@ -357,9 +396,10 @@ def _render_glow(
     glow_a = glow_blur * 0.3
     color_arr = np.array(color, dtype=np.float64)
 
-    current = image[:, :, :3].astype(np.float64)
+    # Blend only the crop back into the image
+    current = image[y0:y1, x0:x1, :3].astype(np.float64)
     blended = (
         current * (1.0 - glow_a[:, :, np.newaxis])
         + color_arr[np.newaxis, np.newaxis, :] * glow_a[:, :, np.newaxis]
     )
-    image[:, :, :3] = np.clip(np.round(blended), 0, 255).astype(np.uint8)
+    image[y0:y1, x0:x1, :3] = np.clip(np.round(blended), 0, 255).astype(np.uint8)
