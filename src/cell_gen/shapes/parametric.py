@@ -7,7 +7,19 @@ import numpy.typing as npt
 from skimage import draw  # type: ignore[reportUnknownVariableType]
 
 from cell_gen.config import (
+    LYMPHOCYTE_LARGE_SKIRT_AMPLITUDE_MAX,
+    LYMPHOCYTE_LARGE_SKIRT_AMPLITUDE_MIN,
+    LYMPHOCYTE_LARGE_SKIRT_COMPONENTS_MAX,
+    LYMPHOCYTE_LARGE_SKIRT_COMPONENTS_MIN,
+    LYMPHOCYTE_LARGE_SKIRT_FREQUENCY_MAX,
+    LYMPHOCYTE_LARGE_SKIRT_FREQUENCY_MIN,
     MICROSCOPE_RESOLUTION_UM_PER_PX,
+    MONOCYTE_PSEUDOPOD_AMPLITUDE_MAX,
+    MONOCYTE_PSEUDOPOD_AMPLITUDE_MIN,
+    MONOCYTE_PSEUDOPOD_COUNT_MAX,
+    MONOCYTE_PSEUDOPOD_COUNT_MIN,
+    MONOCYTE_PSEUDOPOD_WIDTH_RAD_MAX,
+    MONOCYTE_PSEUDOPOD_WIDTH_RAD_MIN,
     NOISE_AMP,
     PERLIN_OCTAVES,
     PERLIN_PERSISTENCE,
@@ -38,8 +50,9 @@ def generate_cell_boundary(
     """Generate a cell boundary polygon in polar coordinates.
 
     Boundary is defined as r(theta) = R * (1 + perturbation(theta)),
-    where perturbation includes deterministic sin/cos terms and
-    Perlin noise for biological realism.
+    where perturbation includes deterministic sin/cos terms, Perlin noise,
+    and (for select types) specialized morphology contributions such as
+    monocyte pseudopodia and reactive lymphocyte skirt irregularity.
 
     Args:
         wbc_type: Type of white blood cell.
@@ -52,6 +65,14 @@ def generate_cell_boundary(
     """
     theta = np.linspace(0, 2 * np.pi, n_points, endpoint=False)
     perturbation = _compute_perturbation(wbc_type, theta, rng)
+
+    if wbc_type == WBCType.MONOCYTE:
+        perturbation = perturbation + _add_monocyte_pseudopodia(theta, rng)
+        perturbation = np.maximum(perturbation, -0.85)
+    elif wbc_type == WBCType.LYMPHOCYTE_LARGE:
+        perturbation = perturbation + _add_reactive_lymphocyte_skirt(theta, rng)
+        perturbation = np.maximum(perturbation, -0.85)
+
     r = radius_px * (1.0 + perturbation)
     x = r * np.cos(theta)
     y = r * np.sin(theta)
@@ -87,6 +108,91 @@ def _compute_perturbation(
     perturbation = perturbation + noise
 
     return perturbation
+
+
+def _add_monocyte_pseudopodia(
+    theta: npt.NDArray[np.float64],
+    rng: np.random.Generator,
+) -> npt.NDArray[np.float64]:
+    """Add subtle pseudopod-like outward projections to the cell boundary.
+
+    Generates 1-3 localized Gaussian bumps on the boundary radius, each
+    centred at a random angle with random amplitude and angular width.
+    The bumps are positive-only and angularly localized so they produce
+    the appearance of small pseudopodia rather than global distortion.
+
+    Args:
+        theta: Array of angle values (0 to 2*pi).
+        rng: Random number generator.
+
+    Returns:
+        Addition to the perturbation (same shape as theta).
+    """
+    n_pseudopods: int = int(
+        rng.integers(
+            MONOCYTE_PSEUDOPOD_COUNT_MIN,
+            MONOCYTE_PSEUDOPOD_COUNT_MAX + 1,
+        )
+    )
+    contribution: npt.NDArray[np.float64] = np.zeros_like(theta)
+
+    for _ in range(n_pseudopods):
+        centre_angle: float = rng.uniform(0.0, 2.0 * np.pi)
+        amplitude: float = rng.uniform(
+            MONOCYTE_PSEUDOPOD_AMPLITUDE_MIN,
+            MONOCYTE_PSEUDOPOD_AMPLITUDE_MAX,
+        )
+        width: float = rng.uniform(
+            MONOCYTE_PSEUDOPOD_WIDTH_RAD_MIN,
+            MONOCYTE_PSEUDOPOD_WIDTH_RAD_MAX,
+        )
+        angle_diff = np.arctan2(np.sin(theta - centre_angle), np.cos(theta - centre_angle))
+        bump = amplitude * np.exp(-0.5 * (angle_diff / width) ** 2)
+        contribution = contribution + bump
+
+    return contribution
+
+
+def _add_reactive_lymphocyte_skirt(
+    theta: npt.NDArray[np.float64],
+    rng: np.random.Generator,
+) -> npt.NDArray[np.float64]:
+    """Add mild high-frequency irregularity to simulate a reactive lymphocyte skirt.
+
+    Sums 2-4 sinusoidal components with random frequencies, amplitudes, and phases.
+    The effect is subtle and ruffled — not spike-like — producing the visual
+    impression of a reactive large lymphocyte boundary.
+
+    Args:
+        theta: Array of angle values (0 to 2*pi).
+        rng: Random number generator.
+
+    Returns:
+        Addition to the perturbation (same shape as theta).
+    """
+    n_components: int = int(
+        rng.integers(
+            LYMPHOCYTE_LARGE_SKIRT_COMPONENTS_MIN,
+            LYMPHOCYTE_LARGE_SKIRT_COMPONENTS_MAX + 1,
+        )
+    )
+    contribution: npt.NDArray[np.float64] = np.zeros_like(theta)
+
+    for _ in range(n_components):
+        frequency: int = int(
+            rng.integers(
+                LYMPHOCYTE_LARGE_SKIRT_FREQUENCY_MIN,
+                LYMPHOCYTE_LARGE_SKIRT_FREQUENCY_MAX + 1,
+            )
+        )
+        amplitude: float = rng.uniform(
+            LYMPHOCYTE_LARGE_SKIRT_AMPLITUDE_MIN,
+            LYMPHOCYTE_LARGE_SKIRT_AMPLITUDE_MAX,
+        )
+        phase: float = rng.uniform(0.0, 2.0 * np.pi)
+        contribution = contribution + amplitude * np.sin(frequency * theta + phase)
+
+    return contribution
 
 
 def compute_radius_px(diameter_um: float) -> float:

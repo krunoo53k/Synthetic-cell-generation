@@ -36,6 +36,24 @@ LYMPHOCYTE_LARGE_PERTURBATION: Final[list[tuple[float, int, str]]] = [
     (0.02, 4, "cos"),
 ]
 
+# Monocyte pseudopodia — subtle outward projections on cell boundary
+# per IMPLEMENTATION_GUIDE Phase 2 (morphology enhancements)
+MONOCYTE_PSEUDOPOD_COUNT_MIN: Final[int] = 1
+MONOCYTE_PSEUDOPOD_COUNT_MAX: Final[int] = 3
+MONOCYTE_PSEUDOPOD_AMPLITUDE_MIN: Final[float] = 0.08
+MONOCYTE_PSEUDOPOD_AMPLITUDE_MAX: Final[float] = 0.18
+MONOCYTE_PSEUDOPOD_WIDTH_RAD_MIN: Final[float] = 0.25
+MONOCYTE_PSEUDOPOD_WIDTH_RAD_MAX: Final[float] = 0.60
+
+# Reactive (large) lymphocyte skirt — mild high-frequency irregularity
+# per IMPLEMENTATION_GUIDE Phase 2 (morphology enhancements)
+LYMPHOCYTE_LARGE_SKIRT_COMPONENTS_MIN: Final[int] = 2
+LYMPHOCYTE_LARGE_SKIRT_COMPONENTS_MAX: Final[int] = 4
+LYMPHOCYTE_LARGE_SKIRT_AMPLITUDE_MIN: Final[float] = 0.02
+LYMPHOCYTE_LARGE_SKIRT_AMPLITUDE_MAX: Final[float] = 0.04
+LYMPHOCYTE_LARGE_SKIRT_FREQUENCY_MIN: Final[int] = 5
+LYMPHOCYTE_LARGE_SKIRT_FREQUENCY_MAX: Final[int] = 9
+
 PERTURBATION_COEFFICIENTS: Final[dict[WBCType, list[tuple[float, int, str]]]] = {
     WBCType.NEUTROPHIL: NEUTROPHIL_PERTURBATION,
     WBCType.EOSINOPHIL: EOSINOPHIL_PERTURBATION,
