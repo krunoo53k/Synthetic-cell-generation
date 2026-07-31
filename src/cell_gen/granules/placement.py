@@ -97,7 +97,7 @@ _GRANULE_RADIUS_UM: dict[GranuleType, float] = {
     GranuleType.SECONDARY: 0.35,  # 0.2-0.5 um
     GranuleType.PRIMARY: 0.55,  # 0.3-0.8 um
     GranuleType.EOSINOPHIL: 0.75,  # 0.5-1.0 um
-    GranuleType.BASOPHIL: 1.5,  # 0.75-2.25 um (50% CV) — coarse granules per SPEC §5.1
+    GranuleType.BASOPHIL: 1.5,  # 0.75-2.25 um (30-50% CV) — coarse granules per SPEC §5.1
     GranuleType.AZUROPHILIC: 0.75,  # 0.5-1.0 um
 }
 

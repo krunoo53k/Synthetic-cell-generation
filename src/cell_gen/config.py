@@ -322,14 +322,6 @@ CHROMATIN_PARAMS: Final[dict[WBCType, ChromatinParams]] = {
 # Granule parameters — per SPEC §5
 # ============================================================
 
-# Granule radius in um
-GRANULE_RADIUS_UM: Final[dict[WBCType, float]] = {
-    WBCType.NEUTROPHIL: 0.2,
-    WBCType.EOSINOPHIL: 0.4,
-    WBCType.BASOPHIL: 0.3,
-    WBCType.BAND_NEUTROPHIL: 0.2,
-}
-
 # Poisson disc sampling radius (in pixels)
 POISSON_DISC_RADIUS: Final[int] = 4
 
