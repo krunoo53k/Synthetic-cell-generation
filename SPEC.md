@@ -41,6 +41,7 @@ Shape is defined in polar coordinates: `r(θ) = R · (1 + perturbation(θ))`
 | Basophil | `0.04·sin(3θ) + noise(amp=0.03)` | Slightly irregular; granules obscure membrane |
 | Monocyte | `0.15·sin(4θ) + 0.10·sin(7θ) + 0.08·cos(5θ) + noise(amp=0.08)` | Amoeboid; add 2–4 pseudopodia (length 2–8 um, base width 1–3 um, tapering) |
 | Lymphocyte | `0.03·sin(2θ) + noise(amp=0.02)` | Smooth; reactive forms add skirt-like irregularity |
+| Band neutrophil | `0.05·sin(3θ) + 0.03·cos(5θ) + noise(amp=0.03)` | Same perturbation as segmented neutrophil; continuous band shape overrides lobe structure |
 
 Noise: Perlin/simplex noise, 3–6 octaves, persistence 0.3–0.7.
 
@@ -58,6 +59,7 @@ Noise: Perlin/simplex noise, 3–6 octaves, persistence 0.3–0.7.
 | Basophil | Bilobed or irregular; often obscured | Explicit nucleus rendering optional — granules may cover it entirely |
 | Monocyte | Folded, convoluted — kidney-bean, horseshoe, or brain-like | Noise-deformed ellipse: `r_nuc(θ) = R_nuc·(1 + 0.20·sin(3θ) + 0.15·sin(5θ) + 0.10·sin(7θ) + noise)` |
 | Lymphocyte | Round to slightly oval | `r_nuc(θ) = R_nuc·(1 + 0.05·sin(2θ))` |
+| Band neutrophil | Continuous curved band, horseshoe or C-shape | Same parameters as segmented neutrophil band form; chromatin uses `condensed_lacy` pattern |
 
 Nuclear membrane: width 0.1–0.2 um (0.5–1 px), colour slightly darker than
 the chromatin edge, slight irregularity (not perfectly smooth).
@@ -89,6 +91,7 @@ pixels below → light colour.
 | `lacy_reticular` (monocyte) | 0.5 / 5 | 1.2 / 4 | 3.0 / 2 | 0.3 / 0.5 / 0.2 | 0.45 | (96, 48, 128) | (180, 160, 200) |
 | `dense_compact` (lymphocyte) | 0.8 / 4 | 2.0 / 3 | 5.0 / 1 | 0.2 / 0.4 / 0.4 | 0.75 | (48, 16, 64) | (80, 48, 96) |
 | `condensed` (basophil) | 0.3 / 6 | 0.8 / 4 | 2.0 / 2 | 0.3 / 0.5 / 0.2 | 0.60 | (74, 32, 96) | (160, 128, 176) |
+| `condensed_lacy` (band neutrophil) | 0.5 / 4 | 1.2 / 3 | 3.0 / 1 | 0.4 / 0.4 / 0.2 | 0.45 | (74, 32, 96) | (90, 50, 110) |
 
 Character descriptions (use these to validate output visually):
 
@@ -115,7 +118,7 @@ Character descriptions (use these to validate output visually):
 
 Apply high-frequency, low-amplitude Perlin noise over the monocyte cytoplasm:
 
-- Spatial frequency: 0.1–0.3 um per noise unit (very fine)
+- Spatial frequency: ~0.25 periods per image dimension (moderate frequency, fine-grained appearance)
 - Amplitude: 10–15% RGB variation from base colour
 - Result: uniform fine granularity — not clumped, not smooth
 
@@ -139,7 +142,7 @@ Some lymphocytes show a pale Golgi zone adjacent to the nucleus:
 | Neutrophil — secondary (specific) | 0.2–0.5 | 50–100 | Even | (240, 220, 210) faint pinkish-lilac | None | "Dust-like"; render as texture overlay rather than individual dots |
 | Neutrophil — primary (azurophilic) | 0.3–0.8 | 5–15 | Sparse, denser near nucleus | (96, 32, 80) reddish-purple | None | Distinct dark dots |
 | Eosinophil | 0.5–1.0 | 50–100 | Even, densely packed | (224, 64, 32) brilliant red-orange | **High** | Uniform size (10–20% CV); specular highlight + glow |
-| Basophil | 0.5–1.5 | 20–50 | Coarse, clumped | (20, 25, 80) dark navy blue | Low (matte) | Variable size (30–50% CV); placed **over** nucleus region |
+| Basophil | 0.75–2.25 | 20–50 | Coarse, clumped | (20, 25, 80) dark navy blue | Low (matte) | Variable size (30–50% CV); placed **over** nucleus region |
 | Lymphocyte LGL | 0.5–1.0 | 5–15 | Scattered, near periphery | (96, 32, 80) reddish-purple | None | Only in large granular lymphocytes |
 
 Size CV = coefficient of variation for per-granule radius jitter.
@@ -159,7 +162,7 @@ Size CV = coefficient of variation for per-granule radius jitter.
 Every individual granule (except secondary neutrophil dust) is rendered as:
 
 1. Filled circle/ellipse in granule colour
-2. **Shadow:** slightly darker area offset 0.5 px to lower-right, opacity 0.2
+2. **Shadow:** slightly darker area offset 0.5–1 px (rounded to nearest integer pixel) to lower-right, opacity 0.2
 3. **Highlight (refractile granules only):** white/light dot at 10 o'clock position, 30% of granule diameter, opacity 0.3–0.5
 4. **Glow (eosinophil only):** slight outward Gaussian blur, radius 1 px, opacity 0.3
 
@@ -265,8 +268,11 @@ At 1000× magnification, depth of field ≈ 1–2 um. The nucleus is the focus p
 | Cell periphery / membrane | 1.2 |
 | Background | 0.0 |
 
-Implementation: build a per-pixel sigma map from region masks, then apply
-spatially-varying Gaussian blur using `scipy.ndimage.gaussian_filter`.
+Implementation: because `scipy.ndimage.gaussian_filter` does not accept a
+per-pixel sigma map, the implementation uses a blend workaround — apply the
+maximum blur (periphery sigma) to the whole image, then blend back toward
+the original based on per-region sigma ratios. See `IMPLEMENTATION_GUIDE.md
+Phase 5 Step 1` for details.
 
 ### §8.3 Illumination
 
@@ -281,7 +287,7 @@ spatially-varying Gaussian blur using `scipy.ndimage.gaussian_filter`.
 | Artefact | Implementation |
 |---|---|
 | Chromatic aberration | R channel shifted +0.5 px right; B channel shifted −0.5 px left; apply only at high-contrast edges; σ = 0.2 |
-| Spherical aberration | Increase Gaussian σ toward image edges: `σ_edge = σ_centre × (1 + d_from_centre × 0.02)` |
+| Spherical aberration | Quadratic radial model: `σ(r) = σ_centre + (σ_edge − σ_centre) × (r/R)²`, where r is normalised distance from image centre (0–1) and R is the corner distance |
 | Dust / scratches | 5–15 random dark pixels or short lines; size 1–3 px; colour (0, 0, 0); opacity 0.5–1.0 |
 
 ---

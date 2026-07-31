@@ -134,15 +134,16 @@ Implement the layered fractal noise approach. Parameters from `SPEC.md §3.3`.
 ```python
 def generate_chromatin_texture(
     mask: npt.NDArray[np.bool_],
-    chromatin_type: ChromatinType,
+    wbc_type: WBCType,
     rng: np.random.Generator,
 ) -> npt.NDArray[np.uint8]:
     """Return an (H, W, 4) uint8 RGBA image of chromatin texture.
 
     Pixels outside the nucleus mask have alpha=0; inside the nucleus,
     alpha=255. RGB values are either the dark or light chromatin colour.
+    Chromatin parameters are looked up from config.py based on wbc_type.
     """
-    params = _CHROMATIN_PARAMS[chromatin_type]  # typed dataclass from config.py
+    params = CHROMATIN_PARAMS[wbc_type]  # typed dataclass from config.py
     h, w = mask.shape
 
     noise1 = _fractal_noise(w, h, params.scale1, params.octaves1, rng)
@@ -203,38 +204,30 @@ items in `SPEC.md §10`.
 def place_granules(
     cytoplasm_mask: npt.NDArray[np.bool_],
     nucleus_mask: npt.NDArray[np.bool_],
-    nucleus_centre_px: tuple[float, float],
-    count: int,
-    strategy: PlacementStrategy,
+    wbc_type: WBCType,
+    render_scale: RenderScale,
     rng: np.random.Generator,
+    nucleus_centre_px: tuple[float, float] | None = None,
 ) -> list[GranulePosition]:
     """Return granule positions within the cytoplasm.
 
     Args:
-        cytoplasm_mask: Boolean mask of the entire cell region.
-        nucleus_mask: Boolean mask of the nucleus (excluded from placement
-            unless strategy is PlacementStrategy.OVER_NUCLEUS).
-        nucleus_centre_px: (x, y) centre of the nucleus in pixel coords.
-        count: Target number of granules.
-        strategy: Placement algorithm — see SPEC §5.2.
+        cytoplasm_mask: Boolean mask of the cytoplasm region.
+        nucleus_mask: Boolean mask of the nucleus region.
+        wbc_type: Type of white blood cell (determines granule count,
+            type, and placement strategy internally).
+        render_scale: Render scale for pixel-to-micron conversions.
         rng: Seeded RNG for reproducibility.
+        nucleus_centre_px: (x, y) centre of the nucleus in pixel coords.
+            Required for sparse and peripheral placement strategies.
+            Defaults to image centre if None.
 
     Returns:
         List of GranulePosition with pixel coordinates and per-granule radius.
     """
-    placement_mask = cytoplasm_mask.copy()
-    if strategy != PlacementStrategy.OVER_NUCLEUS:
-        placement_mask &= ~nucleus_mask
-
-    match strategy:
-        case PlacementStrategy.EVEN | PlacementStrategy.EVEN_DENSE:
-            return _place_uniform(placement_mask, count, rng)
-        case PlacementStrategy.SPARSE:
-            return _place_sparse(placement_mask, nucleus_centre_px, count, rng)
-        case PlacementStrategy.CLUMPED | PlacementStrategy.OVER_NUCLEUS:
-            return _place_clustered(placement_mask, count, rng)
-        case PlacementStrategy.SCATTERED:
-            return _place_uniform(placement_mask, count, rng)
+    # Count and strategy are determined from wbc_type via internal mappings
+    # in placement.py (_GRANULE_COUNT_RANGES and _PLACEMENT_STRATEGIES).
+    # See placement.py for the full implementation.
 ```
 
 Each `_place_*` helper is a separate private function ≤ 30 lines.
@@ -317,19 +310,19 @@ def apply_depth_of_field(
     Blur sigma values come from SPEC §8.2. The nucleus is the focus plane.
     The image is RGBA — blur is applied only to RGB channels; alpha is
     preserved unchanged.
-    """
-    sigma_map = np.full(image.shape[:2], sigma_periphery, dtype=np.float64)
-    sigma_map[cytoplasm_mask] = sigma_cytoplasm
-    sigma_map[nucleus_mask] = sigma_nucleus
 
-    result = np.empty_like(image)
-    for ch in range(3):  # only blur RGB, preserve alpha
-        result[:, :, ch] = gaussian_filter(
-            image[:, :, ch].astype(np.float64),
-            sigma=sigma_map,
-        ).astype(np.uint8)
-    result[:, :, 3] = image[:, :, 3]  # alpha untouched
-    return result
+    Note: scipy.ndimage.gaussian_filter does not accept a per-pixel sigma map.
+    The implementation uses a blend approach: apply the maximum (periphery)
+    blur to the whole image, then blend back toward the original based on
+    per-region sigma ratios.
+    """
+    # Blend-based workaround for per-pixel sigma (scipy limitation)
+    # 1. Apply max blur (periphery sigma) to the entire image
+    # 2. Compute blend factor per region:
+    #    - nucleus: blend = 0 (keep original, most in focus)
+    #    - cytoplasm: blend = sigma_cytoplasm / sigma_periphery
+    #    - periphery/background: blend = 1 (fully blurred)
+    # 3. result = (1 - blend) * original + blend * blurred
 ```
 
 ### Step 2 — Illumination (`microscopy/illumination.py`)
@@ -390,6 +383,12 @@ def compose_blood_smear(
 
 Use rejection sampling: generate a candidate position, check overlap with
 existing cells using the alpha channel, accept if overlap < 20% of cell area.
+
+Note: Each WBC is generated on a 256×256 offscreen canvas via
+`generate_single_cell`, using an effective presentation scale for that
+canvas, then resized to match its biological diameter in pixels before
+being composited. This ensures correct physical dimensions regardless of
+the final smear canvas size.
 
 ### Step 3 — Global effects
 
