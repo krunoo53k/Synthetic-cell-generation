@@ -55,7 +55,7 @@ def test_rbc_count_via_connected_components() -> None:
     artifacts of RBC overlay, staining, or blur.
     """
     image = generate_blood_smear(
-        image_size=(256, 256),
+        image_size=(512, 512),
         rng=np.random.default_rng(42),
     )
     # Use a colour-based mask for connected components

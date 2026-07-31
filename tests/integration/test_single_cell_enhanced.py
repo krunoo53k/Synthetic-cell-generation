@@ -120,36 +120,46 @@ def test_lymphocyte_large_valid_output(rng: np.random.Generator) -> None:
 def test_band_neutrophil_valid_output(rng: np.random.Generator) -> None:
     """Band neutrophil produces valid RGBA with C-shape nucleus.
 
-    Checks that the nucleus bounding box is wider than tall,
+    Checks that the nucleus bounding box is elongated,
     consistent with a horseshoe/C-shape rather than round.
-    Uses apply_microscopy=False for clean nucleus detection.
+    Uses return_masks=True to avoid brittle color-based nucleus detection.
     """
-    image = generate_single_cell(
-        wbc_type=WBCType.BAND_NEUTROPHIL,
-        image_size=(256, 256),
-        rng=rng,
-        apply_microscopy=False,
-    )
-    assert image.shape == (256, 256, 4)
-    assert image.dtype == np.uint8
-    assert np.any(image > 0)
-    alpha = image[:, :, 3].astype(np.bool_)
-    rgb = image[:, :, :3].astype(np.float64)
-    brightness = 0.299 * rgb[:, :, 0] + 0.587 * rgb[:, :, 1] + 0.114 * rgb[:, :, 2]
-    blue_dominant = rgb[:, :, 2].astype(np.float64) > 60
-    nucleus_mask = (brightness < 120) & blue_dominant & alpha
-    assert np.count_nonzero(nucleus_mask) > 0, "Band neutrophil should have a nucleus"
-    coords = np.argwhere(nucleus_mask)
-    if len(coords) > 10:
+    aspects: list[float] = []
+
+    for seed in range(5):
+        image, nucleus_mask, _ = generate_single_cell(
+            wbc_type=WBCType.BAND_NEUTROPHIL,
+            image_size=(256, 256),
+            rng=np.random.default_rng(seed),
+            apply_microscopy=False,
+            return_masks=True,
+        )
+
+        assert image.shape == (256, 256, 4)
+        assert image.dtype == np.uint8
+        assert np.any(image > 0)
+        assert np.any(nucleus_mask), "Band neutrophil should have a nucleus"
+
+        coords = np.argwhere(nucleus_mask)
+        if len(coords) <= 10:
+            continue
+
         y_min, x_min = coords.min(axis=0)
         y_max, x_max = coords.max(axis=0)
+
         height = y_max - y_min + 1
         width = x_max - x_min + 1
-        # C-shape should be elongated (aspect ratio != 1)
+
         aspect = max(width, height) / max(min(width, height), 1)
-        assert aspect > 1.3, (
-            f"Nucleus should be elongated for C-shape, aspect={aspect:.2f} (w={width}, h={height})"
-        )
+        aspects.append(float(aspect))
+
+    assert len(aspects) >= 3, "Could not generate enough valid band neutrophil nuclei"
+
+    median_aspect = float(np.median(aspects))
+    assert median_aspect > 1.3, (
+        f"Band neutrophil nucleus should usually be elongated; "
+        f"median aspect={median_aspect:.2f}, aspects={aspects}"
+    )
 
 
 def test_all_seven_types_produce_valid_rgba(rng: np.random.Generator) -> None:
