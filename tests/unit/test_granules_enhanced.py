@@ -4,7 +4,12 @@ import numpy as np
 import numpy.typing as npt
 
 from cell_gen.color.palette import CELL_PALETTE
-from cell_gen.config import DEFAULT_RENDER_SCALE
+from cell_gen.config import (
+    BASOPHIL_GRANULE_NUCLEUS_ATTENUATION,
+    BASOPHIL_GRANULE_RADIUS_PX_MAX,
+    BASOPHIL_GRANULE_RADIUS_PX_MIN,
+    DEFAULT_RENDER_SCALE,
+)
 from cell_gen.granules.placement import (
     GranulePosition,
     GranuleType,
@@ -255,18 +260,39 @@ class TestGranulePlacement:
             assert 1.5 <= p.radius <= 5.0, f"Eosinophil radius {p.radius} out of range"
 
     def test_basophil_granule_radius_px(self) -> None:
-        """Basophil granule radius should be in [0.5, 14.0] px.
+        """Basophil granule radius should be in the pixel budget [1.2, 3.5] px.
 
-        Base 1.5 um, 50% CV → 0.75-2.25 um → 3.0-9.0 px nominal.
-        Normal distribution tails + max(0.5, ...) floor give [0.5, 14.0] range.
+        Per SPEC reconciliation C1 / baseline comparison: the old um-based
+        budget (0.75-2.25 um -> 9-27 px at presentation scale) produced the
+        broken giant-disc look. Radii are now sampled directly in pixels,
+        calibrated against real basophil micrographs (median equivalent
+        radius ~2.4 px at 360 px presentation scale).
         """
         cytoplasm_mask, nucleus_mask = _make_cytoplasm_mask(nucleus_radius=50)
         rng = np.random.default_rng(42)
         positions = place_granules(
             cytoplasm_mask, nucleus_mask, WBCType.BASOPHIL, DEFAULT_RENDER_SCALE, rng
         )
+        assert len(positions) > 0
         for p in positions:
-            assert 0.5 <= p.radius <= 14.0, f"Basophil radius {p.radius} out of range"
+            assert BASOPHIL_GRANULE_RADIUS_PX_MIN <= p.radius <= BASOPHIL_GRANULE_RADIUS_PX_MAX, (
+                f"Basophil radius {p.radius} out of range"
+            )
+
+    def test_basophil_count_range_500_to_900(self) -> None:
+        """Basophil granule count should be in [500, 900] across seeds.
+
+        Per SPEC reconciliation C1: the fine punctate curtain needs a high
+        count (the literal SPEC 20-50 referred to coarse granules that no
+        longer apply); placement must still respect the range exactly.
+        """
+        cytoplasm_mask, nucleus_mask = _make_cytoplasm_mask(nucleus_radius=50)
+        for seed in range(3):
+            rng = np.random.default_rng(seed)
+            positions = place_granules(
+                cytoplasm_mask, nucleus_mask, WBCType.BASOPHIL, DEFAULT_RENDER_SCALE, rng
+            )
+            assert 500 <= len(positions) <= 900, f"Seed {seed}: {len(positions)} basophil granules"
 
 
 # ====================================================================
@@ -372,13 +398,13 @@ class TestGranuleRenderingEffects:
         )
 
     def test_basophil_granules_have_no_highlight_or_glow(self) -> None:
-        """Basophil granules should have no highlight or glow effects.
+        """Basophil soft veil must never brighten pixels (no highlight, no glow).
 
-        Per SPEC §5.1 and §5.3, basophil granules are matte: no highlight,
-        no glow. Only a subtle shadow is allowed. Renders a basophil granule
-        on a grey background and verifies that no pixels in the upper-left
-        (highlight region) are brighter than the granule base, and that no
-        pixels outside the granule circle are tinted with the granule colour.
+        Per SPEC §5.1 and §5.3, basophil granules are matte: no specular
+        highlight, no glow. The soft-veil path blends towards the dark
+        granule base colour (20, 25, 80), so it can only darken or keep
+        pixels — any pixel brighter than the grey background (128) would
+        indicate a highlight or a bright halo.
         """
         rng = np.random.default_rng(42)
         image = np.zeros((64, 64, 4), dtype=np.uint8)
@@ -389,36 +415,114 @@ class TestGranuleRenderingEffects:
         granule = GranulePosition(x=32.0, y=32.0, radius=5.0, granule_type=GranuleType.BASOPHIL)
         result = render_granules(image, [granule], WBCType.BASOPHIL, rng)
 
-        cx, cy = 32, 32
-        granule_radius = 5
+        # The veil must actually darken the granule centre (sanity check).
+        centre = result[32, 32, :3].astype(np.float64)
+        assert centre.mean() < 128.0, f"Veil did not darken the centre: {centre}"
 
-        # Check no highlight: upper-left quadrant pixels should not be brighter
-        # than the granule base colour. Basophil colour is (20, 25, 80).
-        # Highlight would add white, making channels closer to 255.
-        upper_left = result[cy - 2 : cy + 2, cx - 2 : cx + 2, :3].astype(np.float64)
-        # If highlight were present, at least one channel would be significantly
-        # brighter than the basophil base. Check that no channel exceeds base + 15.
-        basophil_base = np.array([20, 25, 80], dtype=np.float64)
-        max_channel = upper_left.max(axis=(0, 1))
-        assert np.all(max_channel <= basophil_base + 15), (
-            f"Highlight detected: upper-left max channels {max_channel} exceed base+15"
+        # No highlight / no glow: nothing may be brighter than the background.
+        excess = result[:, :, :3].astype(np.int16) - 128
+        assert np.all(excess <= 0), (
+            f"Brightening detected: max channel excess {int(excess.max())} over the grey background"
         )
 
-        # Check no glow: pixels just outside the granule circle should remain
-        # at the grey background value (128, 128, 128) within tolerance.
-        glow_radius = int(granule_radius * 1.6)
-        yy, xx = np.ogrid[:64, :64]
-        dist = np.sqrt((xx - cx) ** 2 + (yy - cy) ** 2)
-        outside_granule = (dist > granule_radius) & (dist <= glow_radius)
-        outside_pixels = result[outside_granule, :3]
-        if outside_pixels.size > 0:
-            tolerance = 2
-            deviation = np.abs(outside_pixels.astype(np.int16) - 128)
-            max_deviation = int(deviation.max())
-            assert np.all(deviation <= tolerance), (
-                f"Glow detected: {np.sum(deviation > tolerance)} pixels outside "
-                f"granule deviate by more than {tolerance} (max={max_deviation})"
+    def test_basophil_veil_attenuates_nucleus_pixels(self) -> None:
+        """Veil opacity over the nucleus must be attenuated (SPEC §5.4).
+
+        Rendering the same granule with and without a nucleus mask must
+        produce a per-pixel deviation ratio inside the nucleus equal to
+        BASOPHIL_GRANULE_NUCLEUS_ATTENUATION, so the nucleus stays faintly
+        discernible beneath the granule curtain instead of being erased.
+        """
+        rng_seed = 7
+        granule = GranulePosition(x=32.0, y=32.0, radius=4.0, granule_type=GranuleType.BASOPHIL)
+
+        def _render(with_mask: bool) -> npt.NDArray[np.uint8]:
+            image = np.zeros((64, 64, 4), dtype=np.uint8)
+            image[:, :, :] = 200  # bright uniform base
+            image[:, :, 3] = 255
+            nucleus_mask = np.zeros((64, 64), dtype=np.bool_)
+            yy, xx = np.ogrid[:64, :64]
+            nucleus_mask[(yy - 32) ** 2 + (xx - 32) ** 2 <= 12**2] = True
+            mask = nucleus_mask if with_mask else None
+            return render_granules(
+                image,
+                [granule],
+                WBCType.BASOPHIL,
+                np.random.default_rng(rng_seed),
+                nucleus_mask=mask,
             )
+
+        unmasked = _render(with_mask=False).astype(np.float64)
+        masked = _render(with_mask=True).astype(np.float64)
+
+        nucleus_mask = np.zeros((64, 64), dtype=np.bool_)
+        yy, xx = np.ogrid[:64, :64]
+        nucleus_mask[(yy - 32) ** 2 + (xx - 32) ** 2 <= 12**2] = True
+
+        dev_unmasked = np.abs(unmasked[:, :, :3] - 200.0)
+        dev_masked = np.abs(masked[:, :, :3] - 200.0)
+        dev_u = dev_unmasked[nucleus_mask]
+        dev_m = dev_masked[nucleus_mask]
+        # Only pixels with a meaningful deviation carry signal; the blend is
+        # linear in alpha, so dev_masked == attenuation * dev_unmasked up to
+        # uint8 rounding (<= 0.5 counts per side, <= 0.83 combined).
+        valid = dev_u >= 8.0
+        assert valid.sum() > 0, "No pixels with meaningful deviation inside the nucleus"
+        residual = np.abs(dev_m[valid] - BASOPHIL_GRANULE_NUCLEUS_ATTENUATION * dev_u[valid])
+        assert np.all(residual <= 1.0), (
+            f"Nucleus attenuation deviates from {BASOPHIL_GRANULE_NUCLEUS_ATTENUATION}: "
+            f"max residual {residual.max():.2f}"
+        )
+
+    def test_glow_does_not_tint_nucleus(self) -> None:
+        """Eosinophil glow must not bleed into the nucleus region.
+
+        Regression test for the baseline finding that the eosinophil nucleus
+        measured red-dominant: the glow effect used to paint over nucleus
+        pixels unconditionally, dragging the nuclear hue towards the red
+        granule colour.
+        """
+        rng = np.random.default_rng(42)
+        image = np.zeros((64, 64, 4), dtype=np.uint8)
+        image[:, :, :] = 200
+        image[:, :, 3] = 255
+        nucleus_mask = np.zeros((64, 64), dtype=np.bool_)
+        # Nucleus region covering the granule and its glow halo.
+        nucleus_mask[20:45, 20:45] = True
+        granule = GranulePosition(x=32.0, y=32.0, radius=3.0, granule_type=GranuleType.EOSINOPHIL)
+
+        result = render_granules(
+            image, [granule], WBCType.EOSINOPHIL, rng, nucleus_mask=nucleus_mask
+        )
+
+        # Inside the nucleus mask nothing may change (circle body, shadow and
+        # glow all skip nucleus pixels).
+        untouched = np.all(result[nucleus_mask, :3] == 200)
+        assert untouched, "Glow/shadow/circle bled into the nucleus region"
+
+    def test_shadow_skips_nucleus_pixels(self) -> None:
+        """Shadow effects must not darken nucleus pixels.
+
+        A primary granule sits half over the nucleus; the part of its shadow
+        falling inside the nucleus mask must leave those pixels untouched.
+        """
+        rng = np.random.default_rng(42)
+        image = np.zeros((64, 64, 4), dtype=np.uint8)
+        image[:, :, :] = 200
+        image[:, :, 3] = 255
+        # Nucleus covers the lower-right half where the shadow falls.
+        nucleus_mask = np.zeros((64, 64), dtype=np.bool_)
+        nucleus_mask[32:, 32:] = True
+        granule = GranulePosition(x=32.0, y=32.0, radius=3.0, granule_type=GranuleType.PRIMARY)
+
+        result = render_granules(
+            image, [granule], WBCType.NEUTROPHIL, rng, nucleus_mask=nucleus_mask
+        )
+
+        # The shadow region (lower-right of the granule) inside the nucleus
+        # must remain at the base colour.
+        shadow_zone = result[33:40, 33:40, :3]
+        assert np.all(shadow_zone == 200), "Shadow darkened nucleus pixels"
 
     def test_neutrophil_secondary_is_noise_overlay(self) -> None:
         """Neutrophil secondary should be a noise overlay, not individual circles."""

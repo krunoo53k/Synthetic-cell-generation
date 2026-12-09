@@ -41,6 +41,28 @@ The code uses a base radius of 1.5 um with 50% CV, producing actual radii in the
 
 **Follow-up issue:** Code comment says "per SPEC §5.1" but the spec doesn't match. This should be fixed in both spec and code comment.
 
+**Update (2026-12-09, basophil granule overhaul):** The baseline comparison
+(`baseline-vs-dataset.md`, class verdict "Broken") found the um-based budget
+rendered 9–27 px hard-edged semi-transparent discs at presentation scale —
+~10× larger than real basophil granules (calibrated median equivalent radius
+≈2.4 px at 360 px presentation scale, n=376 granules over 8 real images).
+The implementation now supersedes the literal SPEC §5.1 basophil row:
+
+- Radii are sampled directly in pixel space: `BASOPHIL_GRANULE_RADIUS_PX_MIN/MAX`
+  = 1.2/3.5 px (`config.py`), replacing the 1.5 µm base + 50% CV budget.
+- Count raised to 500–900 (from the literal 20–50) so the fine granules form
+  a continuous punctate curtain.
+- Rendering uses a soft punctate veil (`_render_soft_veil`, `granules/render.py`)
+  with saturating opacity and per-granule jitter instead of hard-edged discs;
+  veil opacity over the nucleus is attenuated by
+  `BASOPHIL_GRANULE_NUCLEUS_ATTENUATION` = 0.65 so the nucleus stays faintly
+  discernible (reconciles SPEC §5.4 "nucleus may be entirely invisible" with
+  real basophils, where the nucleus remains visible beneath the granules).
+
+The legacy `_GRANULE_RADIUS_UM`/`_GRANULE_SIZE_CV` basophil entries are kept
+for table completeness but are unused. SPEC §5.1 should be updated accordingly
+(open item, code is source of truth in the meantime).
+
 ---
 
 ### C2 — Spherical aberration formula
