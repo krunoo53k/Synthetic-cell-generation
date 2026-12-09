@@ -76,6 +76,12 @@ def test_wbc_count_3_to_20() -> None:
     (brightness < 100) within non-background regions, then filtering
     by minimum area (WBCs are small on a 256x256 canvas after
     biological resizing).
+
+    The area floor (6) is calibrated so stain-precipitate dust is
+    excluded: the pixel clamp (STAIN_PRECIPITATE_SIZE_PX_MAX = 1 px
+    radius -> 5 px components, baseline finding X2) keeps precipitate
+    below the floor, while the smallest WBC nuclear fragments measure
+    ~7 px or more.
     """
     image = generate_blood_smear(
         image_size=(256, 256),
@@ -92,7 +98,7 @@ def test_wbc_count_3_to_20() -> None:
     wbc_count = 0
     for label_id in range(1, labeled.max() + 1):
         area = int(np.sum(labeled == label_id))
-        if area > 50:
+        if area > 6:
             wbc_count += 1
     assert 3 <= wbc_count <= 20, f"WBC count {wbc_count} outside [3, 20]"
 
