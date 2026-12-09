@@ -57,7 +57,6 @@ select = [
     "SIM",
     "RUF",
 ]
-ignore = ["ANN101", "ANN102"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
