@@ -2,12 +2,19 @@ from __future__ import annotations
 
 import numpy as np
 import numpy.typing as npt
+from scipy.ndimage import label
 
 from cell_gen.color.stain import (
     apply_gaussian_noise,
     apply_stain_precipitate,
     apply_uneven_staining,
 )
+from cell_gen.config import (
+    STAIN_PRECIPITATE_SIZE_PX_MAX,
+    STAIN_PRECIPITATE_SIZE_UM_MAX,
+    STAIN_PRECIPITATE_SIZE_UM_MIN,
+)
+from cell_gen.types import RenderScale, WBCType
 
 
 def _count_connected_blobs(image: npt.NDArray[np.uint8], colour_tolerance: int = 15) -> int:
@@ -72,8 +79,18 @@ def test_precipitate_count_5_to_20(rng: np.random.Generator) -> None:
 
 
 def test_precipitate_near_specified_colour(rng: np.random.Generator) -> None:
-    """Precipitate pixels are close to the specified colour (16, 8, 32)."""
-    image = np.full((64, 64, 4), 255, dtype=np.uint8)
+    """Precipitate pixels land near the specified colour (16, 8, 32).
+
+    The background sits close enough to the precipitate colour that even a
+    minimum-opacity (0.3) dust speck blends within the tolerance, while the
+    unblended background itself stays outside it. (Before the pixel clamp of
+    baseline finding X2 this test relied on large overlapping discs blending
+    twice to approach the colour over a white background; a single clamped
+    speck at opacity <= 0.8 cannot.)
+    """
+    background: tuple[int, int, int] = (70, 60, 80)
+    image = np.zeros((64, 64, 4), dtype=np.uint8)
+    image[:, :, :3] = background
     precipitate_color: tuple[int, int, int] = (16, 8, 32)
     result = apply_stain_precipitate(image, precipitate_color=precipitate_color, rng=rng, count=10)
     tolerance = 40
@@ -83,6 +100,11 @@ def test_precipitate_near_specified_colour(rng: np.random.Generator) -> None:
         axis=-1,
     )
     assert int(mask.sum()) > 0
+    # Unblended background must not satisfy the tolerance on any channel.
+    bg_diff = np.abs(
+        np.array(background, dtype=np.int16) - np.array(precipitate_color, dtype=np.int16)
+    )
+    assert int(np.min(bg_diff)) > tolerance
 
 
 def test_uneven_staining_creates_gradient(rng: np.random.Generator) -> None:
@@ -149,3 +171,84 @@ def test_all_three_stain_effects_applied_together(rng: np.random.Generator) -> N
     for c in range(3):
         channel_diff = np.abs(image[:, :, c].astype(np.int16) - result[:, :, c].astype(np.int16))
         assert int(np.sum(channel_diff > 0)) > 0
+
+
+# ---------------------------------------------------------------------------
+# Pixel clamp for precipitate size (baseline finding X2, SPEC §7.4/§8.1)
+# ---------------------------------------------------------------------------
+
+
+def test_precipitate_radius_clamped_at_presentation_scale() -> None:
+    """Presentation-scale um->px conversions clamp to the pixel-dust maximum.
+
+    At the 360x360 presentation render scale (~0.087 um/px for a neutrophil)
+    the SPEC §7.4 um range (0.5-2.0 um) would convert to ~6-23 px radii,
+    i.e. 16-66 px opaque discs. Both ends of the range must clamp to
+    STAIN_PRECIPITATE_SIZE_PX_MAX.
+    """
+    from cell_gen.color.stain import _precipitate_radius_px
+    from cell_gen.config import single_cell_render_scale
+
+    scale = single_cell_render_scale(WBCType.NEUTROPHIL, (360, 360))
+    assert (
+        _precipitate_radius_px(STAIN_PRECIPITATE_SIZE_UM_MIN, scale)
+        == STAIN_PRECIPITATE_SIZE_PX_MAX
+    )
+    assert (
+        _precipitate_radius_px(STAIN_PRECIPITATE_SIZE_UM_MAX, scale)
+        == STAIN_PRECIPITATE_SIZE_PX_MAX
+    )
+
+
+def test_precipitate_radius_never_exceeds_dust_ceiling() -> None:
+    """The clamp invariant holds across the full render-scale range.
+
+    From presentation (~0.06 um/px) to coarse (4 um/px) renders, the
+    converted radius stays within [1, STAIN_PRECIPITATE_SIZE_PX_MAX]. At
+    coarse scales the SPEC §7.4 um range already converts to at most the
+    ceiling (a 1 px speck represents 1-2 um there, keeping um semantics);
+    at fine scales the ceiling binds and overrides um sizes that would
+    otherwise render as 16-66 px discs (baseline X2).
+    """
+    from cell_gen.color.stain import _precipitate_radius_px
+
+    for um_per_px in [0.05, 0.087, 0.25, 0.5, 1.0, 2.0, 4.0]:
+        scale = RenderScale(um_per_px=um_per_px)
+        for radius_um in [
+            STAIN_PRECIPITATE_SIZE_UM_MIN,
+            1.0,
+            STAIN_PRECIPITATE_SIZE_UM_MAX,
+        ]:
+            r_px = _precipitate_radius_px(radius_um, scale)
+            assert 1 <= r_px <= STAIN_PRECIPITATE_SIZE_PX_MAX
+
+
+def test_precipitate_specks_stay_dust_sized_at_presentation_scale(
+    rng: np.random.Generator,
+) -> None:
+    """End-to-end: every precipitate blob fits the clamped dust window.
+
+    A clamped radius of at most STAIN_PRECIPITATE_SIZE_PX_MAX px spans at
+    most a (2*PX_MAX+1)^2 px window, so no changed-pixel blob may be wider
+    than that (baseline X2: unclamped um sizes produced 16-66 px discs at
+    this render scale).
+    """
+    from cell_gen.config import single_cell_render_scale
+
+    image = np.full((360, 360, 4), 200, dtype=np.uint8)
+    scale = single_cell_render_scale(WBCType.NEUTROPHIL, (360, 360))
+    result = apply_stain_precipitate(image, rng=rng, count=30, render_scale=scale)
+
+    changed = np.any(
+        np.abs(result[:, :, :3].astype(np.int16) - image[:, :, :3].astype(np.int16)) > 0,
+        axis=-1,
+    )
+    labeled, n_blobs = label(changed)
+    assert n_blobs > 0
+    max_span = 2 * STAIN_PRECIPITATE_SIZE_PX_MAX + 1
+    for blob_id in range(1, n_blobs + 1):
+        ys, xs = np.where(labeled == blob_id)
+        width = int(xs.max() - xs.min() + 1)
+        height = int(ys.max() - ys.min() + 1)
+        assert width <= max_span, f"blob {blob_id} width {width} px exceeds dust clamp"
+        assert height <= max_span, f"blob {blob_id} height {height} px exceeds dust clamp"

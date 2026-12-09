@@ -11,11 +11,36 @@ from cell_gen.config import (
     STAIN_PRECIPITATE_COUNT_MIN,
     STAIN_PRECIPITATE_OPACITY_MAX,
     STAIN_PRECIPITATE_OPACITY_MIN,
+    STAIN_PRECIPITATE_SIZE_PX_MAX,
     STAIN_PRECIPITATE_SIZE_UM_MAX,
     STAIN_PRECIPITATE_SIZE_UM_MIN,
     UNEVEN_STAIN_BRIGHTNESS_VAR,
 )
 from cell_gen.types import RGB, RenderScale, UInt8Array
+
+
+def _precipitate_radius_px(radius_um: float, render_scale: RenderScale) -> int:
+    """Convert a precipitate radius in um to a pixel-clamped radius.
+
+    Real stain precipitate is sub-micron dust (SPEC §7.4). The um size range
+    assumes the nominal microscope resolution of 0.25 um/px (SPEC §8.1); at
+    the presentation render scale the same um size converts to 16-66+ px
+    opaque discs (baseline finding X2). The converted radius is clamped to
+    STAIN_PRECIPITATE_SIZE_PX_MAX (with a 1 px drawing floor) so specks stay
+    in the optical dust/scratches size class (§8.4) at every render scale.
+    At high um/px (coarse) renders the conversion already falls at or below
+    the ceiling, so precipitate keeps its physical um semantics there.
+
+    Args:
+        radius_um: Precipitate radius in micrometres.
+        render_scale: Render scale used for the um-to-px conversion.
+
+    Returns:
+        Precipitate radius in pixels, clamped to the dust ceiling.
+    """
+    radius_px = render_scale.to_px(radius_um)
+    clamped = min(STAIN_PRECIPITATE_SIZE_PX_MAX, radius_px)
+    return max(1, int(clamped))
 
 
 def apply_gaussian_noise(
@@ -52,6 +77,12 @@ def apply_stain_precipitate(
 ) -> UInt8Array:
     """Add random dark specks to simulate stain precipitate.
 
+    Speck sizes are sampled in um (SPEC §7.4) and converted via the render
+    scale, but the converted radius is clamped to a pixel-dust ceiling
+    (STAIN_PRECIPITATE_SIZE_PX_MAX) so precipitate never renders as the
+    large opaque discs the unclamped um sizes would produce at fine
+    presentation render scales (baseline finding X2).
+
     Args:
         image: Input image array (H, W, 3 or H, W, 4).
         precipitate_color: RGB colour of precipitate specks.
@@ -78,7 +109,7 @@ def apply_stain_precipitate(
         cy = int(rng.integers(0, h))  # pyright: ignore[reportUnknownArgumentType]
         radius_um = float(rng.uniform(STAIN_PRECIPITATE_SIZE_UM_MIN, STAIN_PRECIPITATE_SIZE_UM_MAX))
         opacity = float(rng.uniform(STAIN_PRECIPITATE_OPACITY_MIN, STAIN_PRECIPITATE_OPACITY_MAX))
-        r_px = max(1, int(render_scale.to_px(radius_um)))
+        r_px = _precipitate_radius_px(radius_um, render_scale)
         y_min = max(0, cy - r_px)
         y_max = min(h, cy + r_px + 1)
         x_min = max(0, cx - r_px)

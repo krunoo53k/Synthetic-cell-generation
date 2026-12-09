@@ -382,6 +382,18 @@ STAIN_PRECIPITATE_COUNT_MIN: Final[int] = 5
 STAIN_PRECIPITATE_COUNT_MAX: Final[int] = 20
 STAIN_PRECIPITATE_SIZE_UM_MIN: Final[float] = 0.5
 STAIN_PRECIPITATE_SIZE_UM_MAX: Final[float] = 2.0
+# Pixel ceiling for the converted precipitate radius. The um sizes above
+# assume the nominal microscope resolution of 0.25 um/px (SPEC §8.1). At
+# the presentation render scale (~0.06-0.09 um/px on 360-512 px canvases)
+# the same um sizes convert to 16-66+ px opaque discs, but real stain
+# precipitate is sub-micron dust (SPEC §7.4, baseline finding X2). Clamping
+# the converted radius to this ceiling keeps specks in the same pixel-dust
+# size class as the optical dust/scratches (§8.4, 1-3 px). At high um/px
+# (coarse) renders the um-to-px conversion already falls at or below the
+# ceiling, so precipitate keeps its physical um semantics there; at fine
+# render scales the clamp deliberately overrides the literal um range,
+# which overstates real precipitate size.
+STAIN_PRECIPITATE_SIZE_PX_MAX: Final[int] = 1
 STAIN_PRECIPITATE_OPACITY_MIN: Final[float] = 0.3
 STAIN_PRECIPITATE_OPACITY_MAX: Final[float] = 0.8
 STAIN_PRECIPITATE_COLOR: Final[tuple[int, int, int]] = (16, 8, 32)
