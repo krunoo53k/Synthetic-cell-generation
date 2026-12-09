@@ -7,7 +7,11 @@ from typing import Final
 import numpy as np
 import numpy.typing as npt
 
-from cell_gen.config import CELL_RADIUS_UM
+from cell_gen.config import (
+    BASOPHIL_GRANULE_RADIUS_PX_MAX,
+    BASOPHIL_GRANULE_RADIUS_PX_MIN,
+    CELL_RADIUS_UM,
+)
 from cell_gen.types import RenderScale, WBCType
 
 __all__: list[str] = [
@@ -97,27 +101,34 @@ _GRANULE_RADIUS_UM: dict[GranuleType, float] = {
     GranuleType.SECONDARY: 0.35,  # 0.2-0.5 um
     GranuleType.PRIMARY: 0.55,  # 0.3-0.8 um
     GranuleType.EOSINOPHIL: 0.75,  # 0.5-1.0 um
-    GranuleType.BASOPHIL: 1.5,  # 0.75-2.25 um (30-50% CV) — coarse granules per SPEC §5.1
+    # Legacy um budget — superseded for basophils by pixel-space sizing
+    # (BASOPHIL_GRANULE_RADIUS_PX_MIN/MAX) per SPEC reconciliation C1.
+    GranuleType.BASOPHIL: 1.5,
     GranuleType.AZUROPHILIC: 0.75,  # 0.5-1.0 um
 }
 
 # Granule size CV (coefficient of variation) per type — per SPEC §5.1
-# Basophil: 30-50% CV for variable coarse granules
+# Basophil: unused — pixel-space uniform radius sampling replaces the
+# multiplicative CV (see _place_single_type) per SPEC reconciliation C1.
 _GRANULE_SIZE_CV: dict[GranuleType, float] = {
     GranuleType.SECONDARY: 0.0,  # uniform (rendered as noise overlay)
     GranuleType.PRIMARY: 0.15,
     GranuleType.EOSINOPHIL: 0.15,
-    GranuleType.BASOPHIL: 0.50,  # 30-50% CV — per SPEC §5.1
+    GranuleType.BASOPHIL: 0.50,
     GranuleType.AZUROPHILIC: 0.15,
 }
 
 # Granule count ranges per cell type — per SPEC §5.1
 # Format: (secondary_range, primary_or_azurophilic_range)
 # Each range is (min, max) — counts are sampled uniformly at generation time.
+# Basophil counts exceed the literal SPEC §5.1 range (20-50) by design: the
+# fine pixel-space granules that mask (but do not erase) the nucleus require
+# a high count to form a continuous punctate curtain (baseline report,
+# improvement direction 3; SPEC reconciliation C1).
 _GRANULE_COUNT_RANGES: Final[dict[WBCType, tuple[tuple[int, int], tuple[int, int]]]] = {
     WBCType.NEUTROPHIL: ((50, 100), (5, 15)),
     WBCType.EOSINOPHIL: ((50, 100), (0, 0)),
-    WBCType.BASOPHIL: ((20, 50), (0, 0)),
+    WBCType.BASOPHIL: ((500, 900), (0, 0)),
     WBCType.MONOCYTE: ((0, 0), (0, 0)),
     WBCType.LYMPHOCYTE_SMALL: ((0, 0), (0, 0)),
     WBCType.LYMPHOCYTE_LARGE: ((0, 0), (5, 15)),
@@ -263,8 +274,16 @@ def _place_single_type(
     if len(valid_pixels) == 0 or count == 0:
         return []
 
-    radius_um = _GRANULE_RADIUS_UM[granule_type]
-    radius_px = render_scale.to_px(radius_um)
+    if granule_type == GranuleType.BASOPHIL:
+        # Basophil granules are sized in pixel space, not um: the fine
+        # punctate granularity that masks (but does not erase) the nucleus
+        # must stay fine at presentation scale regardless of the um budget
+        # (SPEC reconciliation C1). The spacing radius for placement is the
+        # midpoint of the pixel radius budget; per-granule radii are
+        # assigned after placement.
+        radius_px = 0.5 * (BASOPHIL_GRANULE_RADIUS_PX_MIN + BASOPHIL_GRANULE_RADIUS_PX_MAX)
+    else:
+        radius_px = render_scale.to_px(_GRANULE_RADIUS_UM[granule_type])
 
     match strategy:
         case PlacementStrategy.EVEN | PlacementStrategy.EVEN_DENSE:
@@ -306,12 +325,23 @@ def _place_single_type(
                 valid_pixels, count, radius_px, placement_mask, granule_type, rng
             )
 
-    # Apply size CV to each granule's radius — per SPEC §5.1
-    size_cv = _GRANULE_SIZE_CV.get(granule_type, 0.0)
-    if size_cv > 0 and len(positions) > 0:
-        scales = rng.normal(1.0, size_cv, len(positions))
-        for i, pos in enumerate(positions):
-            pos.radius = max(0.5, pos.radius * float(scales[i]))
+    if granule_type == GranuleType.BASOPHIL:
+        # Per-granule pixel-space radii — per SPEC §5.1 as reconciled by
+        # the baseline comparison (finding C1). Uniform sampling within the
+        # pixel budget replaces the former multiplicative um-CV.
+        if len(positions) > 0:
+            radii = rng.uniform(
+                BASOPHIL_GRANULE_RADIUS_PX_MIN, BASOPHIL_GRANULE_RADIUS_PX_MAX, len(positions)
+            )
+            for pos, granule_radius in zip(positions, radii, strict=True):
+                pos.radius = float(granule_radius)
+    else:
+        # Apply size CV to each granule's radius — per SPEC §5.1
+        size_cv = _GRANULE_SIZE_CV.get(granule_type, 0.0)
+        if size_cv > 0 and len(positions) > 0:
+            scales = rng.normal(1.0, size_cv, len(positions))
+            for i, pos in enumerate(positions):
+                pos.radius = max(0.5, pos.radius * float(scales[i]))
 
     return positions
 

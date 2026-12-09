@@ -149,6 +149,28 @@ BASOPHIL_LOBE_SIZE_UM_MAX: Final[float] = 6.0
 BASOPHIL_FILAMENT_WIDTH_UM_MIN: Final[float] = 0.5
 BASOPHIL_FILAMENT_WIDTH_UM_MAX: Final[float] = 0.75
 
+# Basophil granule pixel-space sizing — per SPEC §5.1 as reconciled by the
+# 2026-12-06 baseline comparison (docs/reports/baseline-vs-dataset.md,
+# improvement direction 3; SPEC reconciliation finding C1). Real basophil
+# granules measure a median equivalent radius of ~2.4 px at presentation
+# scale; the former um-based budget (0.75-2.25 um) rendered 9-27 px
+# hard-edged discs that stacked into an opaque mass with no discernible
+# nucleus or membrane. Radii are therefore sampled directly in pixels so
+# the punctate granularity stays fine at any render scale.
+BASOPHIL_GRANULE_RADIUS_PX_MIN: Final[float] = 1.2
+BASOPHIL_GRANULE_RADIUS_PX_MAX: Final[float] = 3.5
+
+# Basophil granule veil opacity budget — per SPEC §5.4. Accumulated granule
+# density maps to opacity through a saturating (Beer-Lambert-style) curve
+# capped below 1.0 so the nucleus and membrane stay faintly discernible
+# beneath the granule curtain instead of being erased by stacked discs.
+BASOPHIL_GRANULE_VEIL_DENSITY: Final[float] = 1.6
+BASOPHIL_GRANULE_VEIL_MAX_ALPHA: Final[float] = 0.85
+
+# Fraction of veil opacity retained inside the nucleus mask — lets the dark
+# basophil nucleus read through the granules rather than being fully veiled.
+BASOPHIL_GRANULE_NUCLEUS_ATTENUATION: Final[float] = 0.65
+
 # Monocyte nucleus
 MONOCYTE_NUCLEAR_PERTURBATION: Final[list[tuple[float, int, str]]] = [
     (0.20, 3, "sin"),
