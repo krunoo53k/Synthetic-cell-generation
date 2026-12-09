@@ -218,6 +218,12 @@ class ChromatinParams:
 
 
 CHROMATIN_PARAMS: Final[dict[WBCType, ChromatinParams]] = {
+    # Light-chromatin tones are calibrated against the real blood-cell dataset
+    # (baseline finding X1): real nuclei read as dense, saturated purple
+    # (mean RGB ~ (106-123, 57-81, 139-149)), so the light parachromatin tone
+    # is shifted to a more saturated purple and the very dark lymphocyte
+    # nucleus is lifted toward the real distribution. Thresholds (chromatin
+    # structure) are unchanged. Per SPEC §3.3, §7.2, §7.3.
     WBCType.NEUTROPHIL: ChromatinParams(
         scale1=0.3,
         octaves1=6,
@@ -230,7 +236,7 @@ CHROMATIN_PARAMS: Final[dict[WBCType, ChromatinParams]] = {
         weight3=0.2,
         threshold=0.65,
         color_dark=(74, 32, 96),
-        color_light=(160, 128, 176),
+        color_light=(140, 100, 168),
     ),
     WBCType.EOSINOPHIL: ChromatinParams(
         scale1=0.3,
@@ -244,7 +250,7 @@ CHROMATIN_PARAMS: Final[dict[WBCType, ChromatinParams]] = {
         weight3=0.2,
         threshold=0.65,
         color_dark=(74, 32, 96),
-        color_light=(160, 128, 176),
+        color_light=(140, 100, 168),
     ),
     WBCType.BASOPHIL: ChromatinParams(
         scale1=0.3,
@@ -272,7 +278,7 @@ CHROMATIN_PARAMS: Final[dict[WBCType, ChromatinParams]] = {
         weight3=0.2,
         threshold=0.45,
         color_dark=(96, 48, 128),
-        color_light=(180, 160, 200),
+        color_light=(160, 132, 186),
     ),
     WBCType.LYMPHOCYTE_SMALL: ChromatinParams(
         scale1=0.8,
@@ -285,8 +291,8 @@ CHROMATIN_PARAMS: Final[dict[WBCType, ChromatinParams]] = {
         weight2=0.4,
         weight3=0.4,
         threshold=0.75,
-        color_dark=(48, 16, 64),
-        color_light=(80, 48, 96),
+        color_dark=(62, 26, 88),
+        color_light=(110, 72, 140),
     ),
     WBCType.LYMPHOCYTE_LARGE: ChromatinParams(
         scale1=0.8,
@@ -299,8 +305,8 @@ CHROMATIN_PARAMS: Final[dict[WBCType, ChromatinParams]] = {
         weight2=0.4,
         weight3=0.4,
         threshold=0.75,
-        color_dark=(48, 16, 64),
-        color_light=(80, 48, 96),
+        color_dark=(62, 26, 88),
+        color_light=(110, 72, 140),
     ),
     WBCType.BAND_NEUTROPHIL: ChromatinParams(
         scale1=0.5,

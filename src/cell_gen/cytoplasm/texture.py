@@ -18,6 +18,11 @@ __all__: list[str] = ["apply_ground_glass_texture"]
 # Amplitude: 10-15% RGB variation from base colour
 _GROUND_GLASS_AMP_MIN: Final[float] = 0.10
 _GROUND_GLASS_AMP_MAX: Final[float] = 0.15
+# Applied amplitude: mid-range of the 10-15% band, applied as symmetric
+# variation around the base colour. SPEC §4.2 specifies variation *from* the
+# base colour, so the texture must not systematically brighten the cytoplasm
+# (a positive-only offset desaturates and washes out the fill — baseline X1).
+_GROUND_GLASS_AMP: Final[float] = 0.12
 
 # Per-type noise frequency in "periods per image dimension"
 _GROUND_GLASS_PARAMS: Final[dict[WBCType, float]] = {
@@ -94,19 +99,21 @@ def apply_ground_glass_texture(
     else:
         perlin_noise = np.zeros_like(perlin_noise)  # pyright: ignore[reportUnknownArgumentType]  # numpy zeros_like on unknown-typed array
 
-    # Amplitude: 10-15% variation
-    amp = 0.12  # mid-range of 10-15%
-    noise_amp = amp * 255.0
+    # Amplitude: symmetric 10-15% variation around the base colour. The
+    # noise offsets are centred on their own mean so the texture adds no
+    # net brightness shift to the cytoplasm.
+    noise_amp = _GROUND_GLASS_AMP * 255.0
 
     # Vectorized application to masked pixels only (pyright: ignore[reportUnknownArgumentType])
     mask_coords = np.argwhere(mask)
     if len(mask_coords) > 0:
         offsets = perlin_noise[mask_coords[:, 0], mask_coords[:, 1]]  # pyright: ignore[reportUnknownVariableType]  # indexing on unknown-typed array
+        centred_offsets = offsets - float(offsets.mean())  # pyright: ignore[reportUnknownArgumentType]  # numpy mean on unknown-typed array
         for c in range(3):
             channel = result[mask_coords[:, 0], mask_coords[:, 1], c].astype(  # pyright: ignore[reportUnknownMemberType]  # indexing on unknown-typed array
                 np.float64
             )
-            new_val = channel + offsets * noise_amp  # pyright: ignore[reportOperatorIssue]  # numpy arithmetic on unknown-typed array
+            new_val = channel + centred_offsets * noise_amp  # pyright: ignore[reportOperatorIssue]  # numpy arithmetic on unknown-typed array
             clipped: npt.NDArray[np.float64] = np.clip(  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]  # numpy clip on unknown-typed array
                 np.round(new_val.astype(np.float64)),
                 0,
