@@ -36,14 +36,35 @@ LYMPHOCYTE_LARGE_PERTURBATION: Final[list[tuple[float, int, str]]] = [
     (0.02, 4, "cos"),
 ]
 
-# Monocyte pseudopodia — subtle outward projections on cell boundary
-# per IMPLEMENTATION_GUIDE Phase 2 (morphology enhancements)
-MONOCYTE_PSEUDOPOD_COUNT_MIN: Final[int] = 1
-MONOCYTE_PSEUDOPOD_COUNT_MAX: Final[int] = 3
-MONOCYTE_PSEUDOPOD_AMPLITUDE_MIN: Final[float] = 0.08
-MONOCYTE_PSEUDOPOD_AMPLITUDE_MAX: Final[float] = 0.18
-MONOCYTE_PSEUDOPOD_WIDTH_RAD_MIN: Final[float] = 0.25
-MONOCYTE_PSEUDOPOD_WIDTH_RAD_MAX: Final[float] = 0.60
+# Monocyte pseudopodia — outward projections on the cell boundary.
+# Per SPEC §2, monocytes carry 2-4 tapering pseudopodia (length 2-8 um,
+# base width 1-3 um). Amplitude is a fraction of the cell radius (monocyte
+# radius = 8 um per SPEC §1), so 0.25-0.55 corresponds to 2-4.4 um
+# protrusions. Width is an angular Gaussian width in radians: SPEC's 1-3 um
+# base maps to ~0.12-0.38 rad at the native 0.25 um/px scale (R = 32 px),
+# so 0.15-0.35 keeps every base inside the SPEC band — and narrower bases
+# inflate the cell area less, keeping the N:C ratio closer to the SPEC §3.2
+# 1:2 target.
+MONOCYTE_PSEUDOPOD_COUNT_MIN: Final[int] = 2
+MONOCYTE_PSEUDOPOD_COUNT_MAX: Final[int] = 4
+MONOCYTE_PSEUDOPOD_AMPLITUDE_MIN: Final[float] = 0.25
+MONOCYTE_PSEUDOPOD_AMPLITUDE_MAX: Final[float] = 0.55
+MONOCYTE_PSEUDOPOD_WIDTH_RAD_MIN: Final[float] = 0.15
+MONOCYTE_PSEUDOPOD_WIDTH_RAD_MAX: Final[float] = 0.35
+# Cap on the summed pseudopod contribution (fraction of cell radius) so
+# overlapping bumps cannot push boundary radial distances beyond the
+# [0.4R, 2.2R] envelope asserted by the geometry property tests.
+MONOCYTE_PSEUDOPOD_MAX_CONTRIBUTION: Final[float] = 0.65
+# Asymmetric "flowing" pseudopod profile (SPEC §2): the leading half of
+# each bump uses the full angular width while the trailing half is
+# narrowed by this ratio, giving tapered, non-symmetric projections
+# instead of rounded lobes.
+MONOCYTE_PSEUDOPOD_TAPER_RATIO: Final[float] = 0.55
+# Wide, low skirt fused to each bump so the pseudopod flows smoothly
+# into the cell body instead of appearing as an isolated spike.
+# Height = SKIRT_RATIO * bump amplitude; width = factor * bump width.
+MONOCYTE_PSEUDOPOD_SKIRT_RATIO: Final[float] = 0.18
+MONOCYTE_PSEUDOPOD_SKIRT_WIDTH_FACTOR: Final[float] = 2.2
 
 # Reactive (large) lymphocyte skirt — mild high-frequency irregularity
 # per IMPLEMENTATION_GUIDE Phase 2 (morphology enhancements)
