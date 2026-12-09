@@ -10,13 +10,24 @@ from skimage import (
 )
 
 from cell_gen.color.palette import CELL_PALETTE
-from cell_gen.config import VACUOLE_COUNT, VACUOLE_RADIUS_UM
+from cell_gen.config import (
+    VACUOLE_COUNT,
+    VACUOLE_MEMBRANE_INSET,
+    VACUOLE_MEMBRANE_LOBE_COUNT_MAX,
+    VACUOLE_MEMBRANE_LOBE_COUNT_MIN,
+    VACUOLE_MEMBRANE_WOBBLE_MAX,
+    VACUOLE_MEMBRANE_WOBBLE_MIN,
+    VACUOLE_RADIUS_UM,
+)
 from cell_gen.types import RGB, BoolArray, RenderScale, WBCType
 
 __all__: list[str] = ["Vacuole", "generate_vacuoles", "render_vacuoles"]
 
 # Periphery bias: 60% of vacuoles placed in outer third of cytoplasm
 _PERIPHERY_BIAS: Final[float] = 0.6
+# Membrane outline width in pixels — per SPEC §6 ("0.5 px, slightly
+# darker than cytoplasm").
+_VACUOLE_OUTLINE_PX: Final[float] = 0.5
 
 
 @dataclass
@@ -28,12 +39,24 @@ class Vacuole:
         y: Y coordinate in pixels (center).
         radius: Major axis radius in pixels.
         aspect: Aspect ratio (minor/major), range [0.8, 1.2].
+        angle: Orientation of the ellipse/wobble frame in radians.
+        wobble_amplitude: Radial membrane irregularity as a fraction of
+            the local ellipse radius (SPEC §6: vacuoles are irregular,
+            membrane-bound vesicles, not perfect circles). 0.0 renders
+            the legacy perfect ellipse.
+        wobble_frequency: Integer number of wobble lobes around the
+            membrane (>= 2).
+        wobble_phase: Phase offset of the wobble sine in radians.
     """
 
     x: float
     y: float
     radius: float
     aspect: float
+    angle: float = 0.0
+    wobble_amplitude: float = 0.0
+    wobble_frequency: int = 3
+    wobble_phase: float = 0.0
 
 
 def generate_vacuoles(
@@ -182,7 +205,32 @@ def generate_vacuoles(
             aspect = float(rng.uniform(0.8, 1.2))
 
             if _try_place_vacuole(float(vx), float(vy), radius, aspect):
-                return Vacuole(x=float(vx), y=float(vy), radius=radius, aspect=aspect)
+                # Irregular, membrane-bound vesicle (SPEC §6): give the
+                # vacuole a sinusoidal radial wobble. INSET * (1 +
+                # WOBBLE_MAX) <= 1 keeps the wobbled boundary inside the
+                # placement ellipse validated above.
+                wobble_amplitude = float(
+                    rng.uniform(
+                        VACUOLE_MEMBRANE_WOBBLE_MIN,
+                        VACUOLE_MEMBRANE_WOBBLE_MAX,
+                    )
+                )
+                wobble_frequency = int(
+                    rng.integers(
+                        VACUOLE_MEMBRANE_LOBE_COUNT_MIN,
+                        VACUOLE_MEMBRANE_LOBE_COUNT_MAX + 1,
+                    )
+                )
+                wobble_phase = float(rng.uniform(0.0, 2.0 * np.pi))
+                return Vacuole(
+                    x=float(vx),
+                    y=float(vy),
+                    radius=radius,
+                    aspect=aspect,
+                    wobble_amplitude=wobble_amplitude,
+                    wobble_frequency=wobble_frequency,
+                    wobble_phase=wobble_phase,
+                )
 
         return None
 
@@ -210,8 +258,10 @@ def render_vacuoles(
 
     Each vacuole is rendered as an ellipse filled with the vacuole colour
     from the palette, with a thin outline slightly darker than the
-    cytoplasm. Vacuoles are rendered opaque so they appear to clear away
-    granule colour beneath them.
+    cytoplasm. Vacuoles with wobble_amplitude > 0 are rendered as
+    irregular, membrane-bound vesicles (SPEC §6): a sinusoidal radial
+    wobble breaks the perfect-ellipse silhouette. Vacuoles are rendered
+    opaque so they appear to clear away granule colour beneath them.
 
     Args:
         image: RGB or RGBA image array to render vacuoles onto.
@@ -243,6 +293,11 @@ def render_vacuoles(
     )
 
     for vac in vacuoles:
+        if vac.wobble_amplitude > 0.0:
+            # Irregular membrane-bound vesicle (SPEC §6).
+            _draw_wobbly_vacuole(result, vac, vacuole_fill, outline_colour, h, w)
+            continue
+
         cx = round(vac.x)
         cy = round(vac.y)
         rx = vac.radius
@@ -294,6 +349,90 @@ def _draw_filled_ellipse(
     image[rr, cc, 2] = colour[2]
     if image.shape[2] >= 4:
         image[rr, cc, 3] = 255  # opaque
+
+
+def _draw_wobbly_vacuole(
+    image: npt.NDArray[np.uint8],
+    vac: Vacuole,
+    fill_colour: RGB,
+    outline_colour: RGB,
+    h: int,
+    w: int,
+) -> None:
+    """Draw an irregular, membrane-bound vacuole (SPEC §6).
+
+    The membrane radius at angle phi is
+
+        r(phi) = INSET * (1 + amplitude * sin(freq * (phi - angle) + phase))
+                 * r_ellipse(phi)
+
+    where r_ellipse(phi) is the radius of the axis-aligned placement
+    ellipse in the direction phi. The INSET factor guarantees
+    r(phi) <= r_ellipse(phi) (INSET * (1 + WOBBLE_MAX) <= 1), so the
+    rendered shape stays inside the ellipse that generate_vacuoles
+    validated against the cytoplasm mask.
+
+    The outer _VACUOLE_OUTLINE_PX ring is drawn in the outline colour
+    (slightly darker than the cytoplasm), the interior in the fill colour.
+
+    Args:
+        image: RGBA (H, W, 4) or RGB (H, W, 3) image, modified in place.
+        vac: Vacuole specification with wobble parameters.
+        fill_colour: RGB fill colour for the vacuole interior.
+        outline_colour: RGB colour for the membrane outline ring.
+        h: Image height.
+        w: Image width.
+    """
+    rx = vac.radius
+    ry = vac.radius * vac.aspect
+    if rx <= 0.0 or ry <= 0.0:
+        return
+
+    centre_x = round(vac.x)
+    centre_y = round(vac.y)
+    bound = int(np.ceil(rx)) + 2
+    x0 = max(0, centre_x - bound)
+    x1 = min(w, centre_x + bound + 1)
+    y0 = max(0, centre_y - bound)
+    y1 = min(h, centre_y + bound + 1)
+    if x0 >= x1 or y0 >= y1:
+        return
+
+    ys, xs = np.mgrid[y0:y1, x0:x1]
+    dx = xs.astype(np.float64) - vac.x
+    dy = ys.astype(np.float64) - vac.y
+    phi = np.arctan2(dy, dx)
+    dist = np.sqrt(dx * dx + dy * dy)
+
+    # Radius of the axis-aligned placement ellipse in direction phi.
+    r_ellipse: npt.NDArray[np.float64] = 1.0 / np.sqrt(  # pyright: ignore[reportUnknownArgumentType, reportUnknownVariableType]
+        (np.cos(phi) / rx) ** 2 + (np.sin(phi) / ry) ** 2  # pyright: ignore[reportOperatorIssue]
+    )
+    r_bound: npt.NDArray[np.float64] = (  # pyright: ignore[reportUnknownVariableType]
+        VACUOLE_MEMBRANE_INSET  # pyright: ignore[reportOperatorIssue]
+        * (
+            1.0
+            + vac.wobble_amplitude
+            * np.sin(  # pyright: ignore[reportUnknownArgumentType]
+                vac.wobble_frequency * (phi - vac.angle) + vac.wobble_phase
+            )
+        )
+        * r_ellipse
+    )
+
+    outline_mask = (dist >= r_bound - _VACUOLE_OUTLINE_PX) & (dist < r_bound)
+    fill_mask = dist < r_bound - _VACUOLE_OUTLINE_PX
+
+    for mask, colour in ((outline_mask, outline_colour), (fill_mask, fill_colour)):
+        if not np.any(mask):
+            continue
+        rows = ys[mask]
+        cols = xs[mask]
+        image[rows, cols, 0] = colour[0]
+        image[rows, cols, 1] = colour[1]
+        image[rows, cols, 2] = colour[2]
+        if image.shape[2] >= 4:
+            image[rows, cols, 3] = 255  # opaque
 
 
 def _compute_nucleus_centre(

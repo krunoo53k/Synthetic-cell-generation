@@ -375,6 +375,18 @@ VACUOLE_RADIUS_UM: Final[dict[WBCType, tuple[float, float]]] = {
     WBCType.BAND_NEUTROPHIL: (0.5, 1.5),
 }
 
+# Vacuole membrane irregularity — per SPEC §6, vacuoles are irregular,
+# membrane-bound vesicles, not perfect circles. Each vacuole gets a
+# sinusoidal radial wobble of `amplitude` (fraction of the local ellipse
+# radius) at an integer lobe frequency. The INSET factor keeps the
+# wobbled boundary inside the placement ellipse that generate_vacuoles
+# validated against the cytoplasm mask: INSET * (1 + WOBBLE_MAX) <= 1.
+VACUOLE_MEMBRANE_WOBBLE_MIN: Final[float] = 0.08
+VACUOLE_MEMBRANE_WOBBLE_MAX: Final[float] = 0.16
+VACUOLE_MEMBRANE_LOBE_COUNT_MIN: Final[int] = 2
+VACUOLE_MEMBRANE_LOBE_COUNT_MAX: Final[int] = 4
+VACUOLE_MEMBRANE_INSET: Final[float] = 0.85
+
 # ============================================================
 # Microscopy parameters — per SPEC §8
 # ============================================================
