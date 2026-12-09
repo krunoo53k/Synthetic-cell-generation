@@ -177,6 +177,14 @@ MONOCYTE_NUCLEAR_PERTURBATION: Final[list[tuple[float, int, str]]] = [
     (0.10, 7, "sin"),
 ]
 
+# The kidney-bean indentation (SPEC §3.1) and the pseudopod-bearing cell
+# boundary both shrink the rendered nucleus/cell area below the nominal
+# nc_ratio. Measured geometric N:C of the full pipeline: 0.288 (30 seeds,
+# masks from return_masks=True); the 1:2 target of SPEC §3.2 is 0.333.
+# Scaling the base nucleus AREA by this factor restores the target ratio.
+# The unit-test N:C band [0.25, 0.40] stays satisfied (max seed ~0.37).
+MONOCYTE_NUCLEUS_AREA_COMPENSATION: Final[float] = 1.15
+
 # Monocyte indentation parameters — polar-coordinate Gaussian model
 MONOCYTE_INDENT_DEPTH_MIN: Final[float] = 0.18
 MONOCYTE_INDENT_DEPTH_MAX: Final[float] = 0.32

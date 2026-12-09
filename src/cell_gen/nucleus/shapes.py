@@ -19,6 +19,7 @@ from cell_gen.config import (
     MONOCYTE_INDENT_DEPTH_MIN,
     MONOCYTE_INDENT_WIDTH_RAD,
     MONOCYTE_NUCLEAR_PERTURBATION,
+    MONOCYTE_NUCLEUS_AREA_COMPENSATION,
     MONOCYTE_SECONDARY_INDENT_DEPTH_MAX,
     MONOCYTE_SECONDARY_INDENT_DEPTH_MIN,
     MONOCYTE_SECONDARY_INDENT_PROBABILITY,
@@ -82,6 +83,14 @@ def _generate_mononuclear_nucleus(
     """
     nc_ratio = NC_RATIO.get(wbc_type, 0.5)
     nucleus_radius = cell_radius_px * (nc_ratio**0.5)
+
+    if wbc_type == WBCType.MONOCYTE:
+        # The kidney-bean indentation (SPEC §3.1) and the pseudopod-bearing
+        # cell boundary reduce the rendered nucleus/cell area below the
+        # nominal nc_ratio; scale the base radius up so the rendered shape
+        # reaches the 1:2 N:C target of SPEC §3.2. Area compensation is
+        # applied as a radius factor of sqrt(compensation).
+        nucleus_radius *= MONOCYTE_NUCLEUS_AREA_COMPENSATION**0.5
 
     theta = np.linspace(0, 2 * np.pi, 200, endpoint=False)
     perturbation = np.zeros_like(theta)
