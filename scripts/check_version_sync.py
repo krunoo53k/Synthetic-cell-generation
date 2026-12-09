@@ -5,6 +5,7 @@ Exit codes:
     0 - Versions match (or dynamic versioning is correctly configured).
     1 - Versions differ, or configuration is invalid.
 """
+
 from __future__ import annotations
 
 import re
