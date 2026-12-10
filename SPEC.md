@@ -87,11 +87,20 @@ pixels below → light colour.
 
 | Chromatin type | scale₁/oct₁ | scale₂/oct₂ | scale₃/oct₃ | weights (w₁/w₂/w₃) | threshold | Dark colour (RGB) | Light colour (RGB) |
 |---|---|---|---|---|---|---|---|
-| `condensed_blocky` (neutrophil, eosinophil) | 0.3 / 6 | 0.8 / 4 | 2.0 / 2 | 0.3 / 0.5 / 0.2 | 0.65 | (74, 32, 96) | (160, 128, 176) |
-| `lacy_reticular` (monocyte) | 0.5 / 5 | 1.2 / 4 | 3.0 / 2 | 0.3 / 0.5 / 0.2 | 0.45 | (96, 48, 128) | (180, 160, 200) |
-| `dense_compact` (lymphocyte) | 0.8 / 4 | 2.0 / 3 | 5.0 / 1 | 0.2 / 0.4 / 0.4 | 0.75 | (48, 16, 64) | (80, 48, 96) |
+| `condensed_blocky` (neutrophil, eosinophil) | 0.3 / 6 | 0.8 / 4 | 2.0 / 2 | 0.3 / 0.5 / 0.2 | 0.65 | (74, 32, 96) | (140, 100, 168) |
+| `lacy_reticular` (monocyte) | 0.5 / 5 | 1.2 / 4 | 3.0 / 2 | 0.3 / 0.5 / 0.2 | 0.45 | (96, 48, 128) | (160, 132, 186) |
+| `dense_compact` (lymphocyte) | 0.8 / 4 | 2.0 / 3 | 5.0 / 1 | 0.2 / 0.4 / 0.4 | 0.75 | (62, 26, 88) | (110, 72, 140) |
 | `condensed` (basophil) | 0.3 / 6 | 0.8 / 4 | 2.0 / 2 | 0.3 / 0.5 / 0.2 | 0.60 | (74, 32, 96) | (160, 128, 176) |
 | `condensed_lacy` (band neutrophil) | 0.5 / 4 | 1.2 / 3 | 3.0 / 1 | 0.4 / 0.4 / 0.2 | 0.45 | (74, 32, 96) | (90, 50, 110) |
+
+> **Calibration note (baseline finding X1):** the light parachromatin tones for
+> neutrophil/eosinophil/monocyte and the whole `dense_compact` pair are
+> calibrated against the real blood-cell dataset — see
+> `docs/reports/baseline-stain-saturation-x1.md`. Real nuclei read as dense,
+> saturated purple (B > R > G), so the light tones are shifted to a more
+> saturated purple and the lymphocyte dark tone is lifted from near-black
+> (48, 16, 64) to (62, 26, 88). Thresholds (chromatin structure) and the
+> basophil/band-neutrophil tones are unchanged.
 
 Character descriptions (use these to validate output visually):
 
@@ -107,12 +116,20 @@ Character descriptions (use these to validate output visually):
 
 | Cell type | Base colour (RGB) | Notes |
 |---|---|---|
-| Neutrophil | (245, 208, 160) | Pale pink/salmon; subtle radial gradient (slightly lighter near nucleus) |
-| Eosinophil | (240, 195, 150) | Pale pink, slightly more eosinophilic than neutrophil |
-| Basophil | (245, 235, 230) | Very pale; essentially invisible under granules |
-| Monocyte | (168, 184, 192) | Grey-blue; slightly more blue at periphery |
-| Lymphocyte (small) | (200, 216, 232) | Pale blue; thin rim only |
-| Lymphocyte (large / reactive) | (180, 200, 228) | Deeper blue; more abundant |
+| Neutrophil | (238, 190, 172) | Pale pink/salmon; subtle radial gradient (slightly lighter near nucleus) |
+| Eosinophil | (236, 176, 164) | Pale pink, slightly more eosinophilic than neutrophil |
+| Basophil | (232, 186, 180) | Pale pink; largely obscured by granules |
+| Monocyte | (200, 168, 176) | Pale pink-mauve; slightly deeper tone at periphery |
+| Lymphocyte (small) | (216, 188, 184) | Pale pink; thin rim only |
+| Lymphocyte (large / reactive) | (208, 180, 184) | Slightly deeper pink; more abundant |
+
+> **Calibration note (baseline finding X1):** the base colours above are
+> calibrated against the real blood-cell dataset — see
+> `docs/reports/baseline-stain-saturation-x1.md`. The original pale
+> cream/yellow bases rendered cytoplasm systematically too desaturated
+> (cytoplasm R−B spread well below the real ≈ 30–45), so each base is
+> shifted toward the measured real eosinophilic-pink distribution while
+> preserving stain polarity (§7.3) and each cell type's identity.
 
 ### §4.2 Monocyte Ground-Glass Texture
 
@@ -186,7 +203,7 @@ faint pinkish-lilac over the cytoplasm rather than as individual circles.
 | Count per cell | 3–15 |
 | Size | 1–8 um diameter |
 | Shape | Slightly elliptical (aspect ratio 0.8–1.2) |
-| Fill colour | Background colour (240, 230, 220) — clear/transparent appearance |
+| Fill colour | Pale translucent fill (240, 230, 220) — clear/transparent appearance |
 | Outline | 0.5 px, slightly darker than cytoplasm |
 | Preferred position | 60% near periphery (outer third of cytoplasm); 40% random |
 | Z-order | Rendered on top of granules (vacuoles clear away granule colour) |
@@ -201,30 +218,44 @@ Reactive monocytes: count and size at upper end of range.
 
 | Element | Colour (RGB) | Notes |
 |---|---|---|
-| Slide background | (242, 234, 226) | Very light pink; add ±5 RGB variation across image |
+| Slide background | (240, 222, 212) | Warm pale pink (calibrated — see note); add ±5 RGB variation across image |
 | RBC body | (205, 155, 125) | Salmon-pink |
 | RBC central pallor | (220, 200, 185) | Lighter centre (~35% of cell diameter) |
 | RBC rim | (180, 130, 100) | Slightly darker edge |
+
+> **Calibration note (baseline finding X1):** the slide background is
+> calibrated warmer/pinker than the original near-white design value
+> (242, 234, 226) — see `docs/reports/baseline-stain-saturation-x1.md`.
+> Real smear fields read as warm pale pink, and the near-white background
+> diluted every measured cytoplasm region toward white. RBC colours are
+> unchanged.
 
 ### §7.2 Per-Cell-Type Palette Summary
 
 | Cell type | Structure | Colour (RGB) |
 |---|---|---|
-| Neutrophil | Cytoplasm | (245, 208, 160) |
+| Neutrophil | Cytoplasm | (238, 190, 172) |
 | Neutrophil | Nucleus | (74, 32, 96) |
 | Neutrophil | Azurophilic granules | (96, 32, 80) |
-| Eosinophil | Cytoplasm | (240, 195, 150) |
+| Eosinophil | Cytoplasm | (236, 176, 164) |
 | Eosinophil | Nucleus | (80, 32, 112) |
 | Eosinophil | Granules | (224, 64, 32) |
-| Basophil | Cytoplasm | (245, 235, 230) |
+| Basophil | Cytoplasm | (232, 186, 180) |
 | Basophil | Nucleus | (32, 16, 64) |
 | Basophil | Granules | (20, 25, 80) |
-| Monocyte | Cytoplasm | (168, 184, 192) |
+| Monocyte | Cytoplasm | (200, 168, 176) |
 | Monocyte | Nucleus | (96, 48, 128) |
 | Monocyte | Vacuoles | (240, 230, 220) |
-| Lymphocyte | Cytoplasm | (200, 216, 232) |
-| Lymphocyte | Nucleus | (48, 16, 64) |
+| Lymphocyte | Cytoplasm | (216, 188, 184) |
+| Lymphocyte | Nucleus | (62, 26, 88) |
 | Lymphocyte LGL | Azurophilic granules | (96, 32, 80) |
+
+> **Calibration note (baseline finding X1):** cytoplasm bases and the
+> lymphocyte nucleus are calibrated against the real blood-cell dataset —
+> see `docs/reports/baseline-stain-saturation-x1.md`. The lymphocyte
+> nucleus (62, 26, 88) replaces the near-black (48, 16, 64) so dense
+> nuclei stay purple (B > R > G, §7.3). Nucleus tones for the other cell
+> types, all granule colours, and the monocyte vacuole fill are unchanged.
 
 ### §7.3 Stain Polarity
 

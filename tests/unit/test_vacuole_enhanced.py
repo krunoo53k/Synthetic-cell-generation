@@ -49,7 +49,7 @@ class TestVacuoleGranuleInteraction:
         rng = np.random.default_rng(42)
 
         # Start with a cytoplasm-coloured background (RGBA for granule rendering)
-        bg_color = (240, 195, 150, 255)  # eosinophil cytoplasm
+        bg_color = (240, 195, 150, 255)  # pale pink fill (test fixture)
         image = np.full((128, 128, 4), bg_color, dtype=np.uint8)
 
         # Place and render eosinophil granules

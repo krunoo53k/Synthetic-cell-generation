@@ -13,9 +13,9 @@ def _get_cell_and_nucleus_masks(
 ) -> tuple[npt.NDArray[np.bool_], npt.NDArray[np.bool_]]:
     """Derive cell and nucleus masks from an RGBA image.
 
-    Detects the cell by finding non-background pixels (background is
-    approximately (242, 234, 226)). The nucleus is detected as dark
-    purple regions within the cell boundary.
+    Detects the cell by finding non-background pixels (background is the
+    `BACKGROUND` constant from `cell_gen.color.palette`). The nucleus is
+    detected as dark purple regions within the cell boundary.
 
     Args:
         image: RGBA image array (H, W, 4) uint8.
