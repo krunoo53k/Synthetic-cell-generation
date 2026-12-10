@@ -81,7 +81,7 @@ inline literals anywhere else.
 from typing import Final
 from cell_gen.types import RGB
 
-NEUTROPHIL_CYTOPLASM: Final[RGB] = (245, 208, 160)
+NEUTROPHIL_CYTOPLASM: Final[RGB] = (238, 190, 172)
 NEUTROPHIL_NUCLEUS: Final[RGB] = (74, 32, 96)
 # ... all values from SPEC §7.2
 ```

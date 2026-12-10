@@ -18,26 +18,29 @@ from cell_gen.color.palette import (
 from cell_gen.granules.placement import GranuleType
 from cell_gen.types import WBCType
 
-# Expected cytoplasm colours from SPEC §4.1
+# Expected cytoplasm colours — SPEC §4.1 bases, calibrated against the real
+# blood-cell dataset (baseline finding X1): bases shifted from pale cream to
+# eosinophilic pink so rendered cytoplasm lands near the real distribution.
 _EXPECTED_CYTOPLASM: Final[dict[WBCType, tuple[int, int, int]]] = {
-    WBCType.NEUTROPHIL: (245, 208, 160),
-    WBCType.EOSINOPHIL: (240, 195, 150),
-    WBCType.BASOPHIL: (245, 235, 230),
-    WBCType.MONOCYTE: (168, 184, 192),
-    WBCType.LYMPHOCYTE_SMALL: (200, 216, 232),
-    WBCType.LYMPHOCYTE_LARGE: (180, 200, 228),
-    WBCType.BAND_NEUTROPHIL: (245, 208, 160),
+    WBCType.NEUTROPHIL: (238, 190, 172),
+    WBCType.EOSINOPHIL: (236, 176, 164),
+    WBCType.BASOPHIL: (232, 186, 180),
+    WBCType.MONOCYTE: (200, 168, 176),
+    WBCType.LYMPHOCYTE_SMALL: (216, 188, 184),
+    WBCType.LYMPHOCYTE_LARGE: (208, 180, 184),
+    WBCType.BAND_NEUTROPHIL: (238, 190, 172),
 }
 
-# Expected chromatin colour pairs (dark, light) from SPEC §3.3, §7.2
+# Expected chromatin colour pairs (dark, light) — SPEC §3.3, §7.2, light
+# tones calibrated toward the real saturated-purple nucleus (baseline X1).
 _EXPECTED_CHROMATIN: Final[dict[WBCType, tuple[tuple[int, int, int], tuple[int, int, int]]]] = {
-    WBCType.NEUTROPHIL: ((74, 32, 96), (160, 128, 176)),
-    WBCType.EOSINOPHIL: ((74, 32, 96), (160, 128, 176)),
+    WBCType.NEUTROPHIL: ((74, 32, 96), (140, 100, 168)),
+    WBCType.EOSINOPHIL: ((74, 32, 96), (140, 100, 168)),
     WBCType.BASOPHIL: ((74, 32, 96), (160, 128, 176)),
-    WBCType.MONOCYTE: ((96, 48, 128), (180, 160, 200)),
-    WBCType.LYMPHOCYTE_SMALL: ((48, 16, 64), (80, 48, 96)),
-    WBCType.LYMPHOCYTE_LARGE: ((48, 16, 64), (80, 48, 96)),
-    WBCType.BAND_NEUTROPHIL: ((74, 32, 96), (160, 128, 176)),
+    WBCType.MONOCYTE: ((96, 48, 128), (160, 132, 186)),
+    WBCType.LYMPHOCYTE_SMALL: ((62, 26, 88), (110, 72, 140)),
+    WBCType.LYMPHOCYTE_LARGE: ((62, 26, 88), (110, 72, 140)),
+    WBCType.BAND_NEUTROPHIL: ((74, 32, 96), (90, 50, 110)),
 }
 
 
@@ -45,8 +48,13 @@ class TestBackgroundAndRbcConstants:
     """Tests for background and RBC colour constants — per SPEC §7.1."""
 
     def test_background_colour_constant(self) -> None:
-        """BACKGROUND must match (242, 234, 226) per SPEC §7.1."""
-        assert BACKGROUND == (242, 234, 226)
+        """BACKGROUND must be the calibrated warm pale pink (240, 222, 212).
+
+        Calibrated against the real blood-cell dataset (baseline finding X1):
+        real smear fields read warmer/pinker than the literal SPEC §7.1 value,
+        and the near-white background washed out every measured cytoplasm.
+        """
+        assert BACKGROUND == (240, 222, 212)
 
     def test_rbc_body_colour(self) -> None:
         """RBC_BODY must be (205, 155, 125) per SPEC §7.1."""
@@ -129,15 +137,27 @@ class TestNucleusChromatinColours:
     """Tests for chromatin dark/light colour pairs — per SPEC §3.3, §7.2."""
 
     def test_neutrophil_nucleus_chromatin_colours(self) -> None:
-        """Neutrophil chromatin must contain dark=(74,32,96) and light=(160,128,176)."""
+        """Neutrophil chromatin must contain dark=(74,32,96) and light=(140,100,168).
+
+        Light tone calibrated to the real-dataset nucleus distribution
+        (baseline finding X1, SPEC §7.2).
+        """
         self._verify_chromatin_colours(WBCType.NEUTROPHIL)
 
     def test_monocyte_nucleus_chromatin_colours(self) -> None:
-        """Monocyte chromatin must contain dark=(96,48,128) and light=(180,160,200)."""
+        """Monocyte chromatin must contain dark=(96,48,128) and light=(160,132,186).
+
+        Light tone calibrated to the real-dataset nucleus distribution
+        (baseline finding X1, SPEC §7.2).
+        """
         self._verify_chromatin_colours(WBCType.MONOCYTE)
 
     def test_lymphocyte_nucleus_chromatin_colours(self) -> None:
-        """Lymphocyte chromatin must contain dark=(48,16,64) and light=(80,48,96)."""
+        """Lymphocyte chromatin must contain dark=(62,26,88) and light=(110,72,140).
+
+        Dense-compact lymphocyte nuclei are the darkest and most saturated
+        purple in the real dataset (baseline finding X1, SPEC §3.3, §7.2).
+        """
         self._verify_chromatin_colours(WBCType.LYMPHOCYTE_SMALL)
 
     def _verify_chromatin_colours(self, wbc_type: WBCType) -> None:

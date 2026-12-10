@@ -13,9 +13,9 @@ def _get_cell_and_nucleus_masks(
 ) -> tuple[npt.NDArray[np.bool_], npt.NDArray[np.bool_]]:
     """Derive cell and nucleus masks from an RGBA image.
 
-    Detects the cell by finding non-background pixels (background is
-    approximately (242, 234, 226)). The nucleus is detected as dark
-    purple regions within the cell boundary.
+    Detects the cell by finding non-background pixels (background is the
+    `BACKGROUND` constant from `cell_gen.color.palette`). The nucleus is
+    detected as dark purple regions within the cell boundary.
 
     Args:
         image: RGBA image array (H, W, 4) uint8.
@@ -355,8 +355,9 @@ def test_microscopy_toggle_skips_effects(rng: np.random.Generator) -> None:
 
     Generates the same cell type with microscopy enabled and disabled
     (using the same RNG seed). Checks that:
-    - With microscopy enabled: cell edges are darker than cell center
-      (vignette effect).
+    - With microscopy enabled: background pixels far from the image
+      centre are darker than background pixels near the cell (radial
+      vignette, SPEC §8.3).
     - With microscopy disabled: cell edges are not significantly darker
       than cell center (no vignette applied).
     """
@@ -378,12 +379,12 @@ def test_microscopy_toggle_skips_effects(rng: np.random.Generator) -> None:
         apply_microscopy=False,
     )
 
-    # Find cell boundary using non-background detection
-    bg = np.array(BACKGROUND, dtype=np.uint8)
-    diff_enabled = np.abs(image_enabled[:, :, :3].astype(np.int16) - bg.astype(np.int16))
-    cell_mask_enabled = np.any(diff_enabled > 10, axis=2)
-
-    # For disabled image, use alpha channel
+    # Cell mask from the alpha channel of the microscopy-disabled render.
+    # Both renders share the same seed, so the geometry is identical, and
+    # an alpha-derived mask is independent of the background colour. (A
+    # distance-from-background-colour mask would classify vignette-darkened
+    # background pixels as "cell", biasing any background sample toward
+    # its brightest — least vignetted — pixels.)
     cell_mask_disabled = image_disabled[:, :, 3] > 128
 
     # Compute distance from center for each pixel
@@ -410,41 +411,31 @@ def test_microscopy_toggle_skips_effects(rng: np.random.Generator) -> None:
         float(grey_disabled[center_mask_disabled].mean()) if center_mask_disabled.any() else 0
     )
 
-    # With microscopy enabled, background corners should be darker than center (vignette)
-    # Check background pixels (outside cell mask)
-    bg_mask_enabled = ~cell_mask_enabled
+    # Vignette check (SPEC §8.3): the vignette attenuates radially, so
+    # background pixels far from the image centre must be darker than
+    # background pixels near the cell. Both samples come from the alpha-
+    # derived cell mask (identical geometry in both renders), which keeps
+    # the measurement independent of the background colour.
+    bg_mask = ~cell_mask_disabled
+    nd = dist / max(max_dist, 1.0)  # normalised radial distance, 0..1
 
-    # Corner pixels - extract corner regions from the image first
-    corner_h, corner_w = h // 4, w // 4
-    bg_corners_mask = np.zeros((h, w), dtype=np.bool_)
-    bg_corners_mask[:corner_h, :corner_w] = ~cell_mask_enabled[:corner_h, :corner_w]
-    bg_corners_mask[:corner_h, -corner_w:] = ~cell_mask_enabled[:corner_h, -corner_w:]
-    bg_corners_mask[-corner_h:, :corner_w] = ~cell_mask_enabled[-corner_h:, :corner_w]
-    bg_corners_mask[-corner_h:, -corner_w:] = ~cell_mask_enabled[-corner_h:, -corner_w:]
+    # Far background: image corners and edges, nd >= 0.85 — strongest vignette.
+    far_bg_mask = bg_mask & (nd >= 0.85)
+    # Reference background: an annulus just outside the cell (the frame
+    # centre is fully covered by the cell, so no background exists at
+    # nd < ~0.6). Intermediate vignette strength.
+    near_bg_mask = bg_mask & (nd >= 0.62) & (nd <= 0.75)
 
-    corner_brightness_enabled = (
-        float(grey_enabled[bg_corners_mask].mean()) if bg_corners_mask.any() else 0
+    assert far_bg_mask.sum() > 100 and near_bg_mask.sum() > 100, (
+        "Vignette check needs sufficient background pixels in both radial "
+        f"bands (far={int(far_bg_mask.sum())}, near={int(near_bg_mask.sum())})"
     )
-
-    # Center background pixels
-    center_bg_h, center_bg_w = h // 4, w // 4
-    center_bg_mask = bg_mask_enabled[
-        cy - center_bg_h // 2 : cy + center_bg_h // 2,
-        cx - center_bg_w // 2 : cx + center_bg_w // 2,
-    ]
-    center_bg_region = grey_enabled[
-        cy - center_bg_h // 2 : cy + center_bg_h // 2,
-        cx - center_bg_w // 2 : cx + center_bg_w // 2,
-    ]
-    center_bg_brightness_enabled = (
-        float(center_bg_region[center_bg_mask].mean()) if center_bg_mask.any() else 0
+    far_brightness_enabled = float(grey_enabled[far_bg_mask].mean())
+    near_brightness_enabled = float(grey_enabled[near_bg_mask].mean())
+    assert far_brightness_enabled < near_brightness_enabled, (
+        f"Vignette should darken image corners "
+        f"(far={far_brightness_enabled:.1f} < near={near_brightness_enabled:.1f})"
     )
-
-    # Vignette: corners darker than center in microscopy-enabled version
-    if corner_brightness_enabled > 0 and center_bg_brightness_enabled > 0:
-        assert corner_brightness_enabled < center_bg_brightness_enabled, (
-            f"Vignette should darken corners (corner={corner_brightness_enabled:.1f} < center={center_bg_brightness_enabled:.1f})"  # noqa: E501
-        )
 
     # With microscopy disabled, edges should not be significantly darker than center
     if edge_brightness_disabled > 0 and center_brightness_disabled > 0:
