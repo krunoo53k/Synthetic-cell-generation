@@ -84,18 +84,39 @@ def generate_vacuoles(
         nucleus_mask: Boolean mask of the nucleus region (excluded).
         wbc_type: Type of white blood cell.
         render_scale: Render scale for pixel-to-micrometer conversion.
-        rng: Random number generator.
+        rng: Parent random-number generator. This function never consumes
+            the parent's bit stream (see Randomness contract below); it
+            only spawns one isolated child generator from it.
 
     Returns:
         A list of Vacuole dataclasses with pixel coordinates, radii,
         and aspect ratios.
+
+    Randomness contract (stream isolation):
+        Every draw in this function — vacuole count, placement
+        rejection sampling, and membrane wobble parameters — is taken
+        from a spawned child generator (``rng.spawn(1)``), never from
+        the caller's stream. ``Generator.spawn`` derives children from
+        the parent's seeding entropy and does not advance the parent's
+        bit stream, so adding, removing, or changing vacuoles cannot
+        shift the realisation of any other pipeline stage that shares
+        the parent rng (granule placement and colour jitter, RBC
+        placement, global stain/noise/artifact passes). Determinism is
+        preserved: the same parent rng (same seed and same call
+        history) spawns the same child, yielding identical vacuole
+        lists including per-vacuole wobble parameters. The spawn slot
+        is consumed unconditionally — before the early returns below —
+        so the number of slots depends only on the number of calls,
+        never on the vacuole count or configuration.
     """
+    # Isolated child stream — see the Randomness contract above.
+    vac_rng: np.random.Generator = rng.spawn(1)[0]
 
     vacuole_range = VACUOLE_COUNT.get(wbc_type, (0, 0))
     if vacuole_range[1] == 0:
         return []
 
-    count = int(rng.integers(vacuole_range[0], vacuole_range[1] + 1))
+    count = int(vac_rng.integers(vacuole_range[0], vacuole_range[1] + 1))
     if count == 0:
         return []
 
@@ -194,15 +215,15 @@ def generate_vacuoles(
         """
         for _ in range(max_attempts):
             if use_periphery and len(periphery_indices) > 0:
-                idx = int(rng.choice(periphery_indices))
+                idx = int(vac_rng.choice(periphery_indices))
             elif len(valid_pixels) > 0:
-                idx = int(rng.integers(len(valid_pixels)))
+                idx = int(vac_rng.integers(len(valid_pixels)))
             else:
                 break
 
             vy, vx = valid_pixels[idx]
-            radius = float(radius_px_min + rng.uniform(0, radius_px_max - radius_px_min))
-            aspect = float(rng.uniform(0.8, 1.2))
+            radius = float(radius_px_min + vac_rng.uniform(0, radius_px_max - radius_px_min))
+            aspect = float(vac_rng.uniform(0.8, 1.2))
 
             if _try_place_vacuole(float(vx), float(vy), radius, aspect):
                 # Irregular, membrane-bound vesicle (SPEC §6): give the
@@ -210,18 +231,18 @@ def generate_vacuoles(
                 # WOBBLE_MAX) <= 1 keeps the wobbled boundary inside the
                 # placement ellipse validated above.
                 wobble_amplitude = float(
-                    rng.uniform(
+                    vac_rng.uniform(
                         VACUOLE_MEMBRANE_WOBBLE_MIN,
                         VACUOLE_MEMBRANE_WOBBLE_MAX,
                     )
                 )
                 wobble_frequency = int(
-                    rng.integers(
+                    vac_rng.integers(
                         VACUOLE_MEMBRANE_LOBE_COUNT_MIN,
                         VACUOLE_MEMBRANE_LOBE_COUNT_MAX + 1,
                     )
                 )
-                wobble_phase = float(rng.uniform(0.0, 2.0 * np.pi))
+                wobble_phase = float(vac_rng.uniform(0.0, 2.0 * np.pi))
                 return Vacuole(
                     x=float(vx),
                     y=float(vy),
