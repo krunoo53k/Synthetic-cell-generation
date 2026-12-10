@@ -7,7 +7,7 @@ from skimage import measure
 
 from cell_gen.color.palette import BACKGROUND, RBC_BODY
 from cell_gen.composition.blood_smear import generate_blood_smear
-from cell_gen.types import WBCType
+from cell_gen.types import UInt8Array, WBCType
 
 
 def _count_colour_pixels(
@@ -112,34 +112,83 @@ def test_smear_has_background_pixels() -> None:
     assert bg_fraction >= 0.05, f"Background coverage {bg_fraction:.2%} below 5%"
 
 
-def test_smear_vignette_present() -> None:
-    """Corners are darker than centre, confirming illumination vignette.
+def test_smear_vignette_present(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The smear pipeline applies a corner-darkening vignette (SPEC §8.3).
 
-    The smear pipeline applies illumination effects including vignette
-    per SPEC §8.3, which darkens image edges.
+    Verified deterministically in two parts:
+
+    1. Pipeline seam: generate_blood_smear calls apply_illumination on
+       the full composite (spied here).
+    2. Vignette effect: applied to a uniform field, apply_illumination
+       makes the corners darker than the centre.
+
+    The previous version compared corner vs centre brightness on a
+    single noisy smear render. That assertion is confounded by content
+    placement variance: cell/RBC/noise realisations shift the corner and
+    centre means by up to ~10 grey levels, which exceeds the vignette
+    margin (~4-8%) and flips the comparison across seeds and across any
+    change to the shared RNG stream (observed: seed 7 sat at a +0.6
+    grey-level margin before the vacuole RNG isolation). The
+    uniform-field check isolates the illumination effect itself; the
+    corner-darkening maths is additionally covered by
+    test_vignette_corners_darker in tests/unit/test_microscopy_enhanced.py.
     """
-    image = generate_blood_smear(
+    import cell_gen.composition.blood_smear as bs
+    from cell_gen.config import VIGNETTE_STRENGTH
+    from cell_gen.microscopy.illumination import apply_illumination
+
+    illuminated: list[tuple[int, int]] = []
+    real_illumination = bs.apply_illumination
+
+    def spy_illumination(
+        image: UInt8Array,
+        center_x: float | None = None,
+        center_y: float | None = None,
+        vignette_strength: float = VIGNETTE_STRENGTH,
+    ) -> UInt8Array:
+        illuminated.append((int(image.shape[0]), int(image.shape[1])))
+        return real_illumination(
+            image=image,
+            center_x=center_x,
+            center_y=center_y,
+            vignette_strength=vignette_strength,
+        )
+
+    monkeypatch.setattr(bs, "apply_illumination", spy_illumination)
+
+    generate_blood_smear(
         image_size=(256, 256),
         rng=np.random.default_rng(42),
     )
-    rgb = image[:, :, :3].astype(np.float64)
-    grey = rgb.mean(axis=2)
-    h, w = grey.shape
-    quarter_h, quarter_w = h // 4, w // 4
 
-    corner_mask = np.zeros((h, w), dtype=np.bool_)
-    corner_mask[:quarter_h, :quarter_w] = True
-    corner_mask[:quarter_h, w - quarter_w :] = True
-    corner_mask[h - quarter_h :, :quarter_w] = True
-    corner_mask[h - quarter_h :, w - quarter_w :] = True
+    assert illuminated == [(256, 256)], (
+        "smear pipeline must apply illumination to the full composite"
+    )
 
-    centre_mask = np.zeros((h, w), dtype=np.bool_)
-    centre_mask[quarter_h : 3 * quarter_h, quarter_w : 3 * quarter_w] = True
+    # Vignette effect on a content-independent uniform field.
+    uniform = np.full((256, 256, 4), [128, 128, 128, 255], dtype=np.uint8)
+    lit = apply_illumination(image=uniform)
 
-    corner_brightness = float(grey[corner_mask].mean())
-    centre_brightness = float(grey[centre_mask].mean())
+    corner_size = 10
+    corners = np.concatenate(
+        [
+            lit[:corner_size, :corner_size, :3].ravel(),
+            lit[:corner_size, -corner_size:, :3].ravel(),
+            lit[-corner_size:, :corner_size, :3].ravel(),
+            lit[-corner_size:, -corner_size:, :3].ravel(),
+        ]
+    )
+    centre_size = 20
+    centre = lit[
+        256 // 2 - centre_size // 2 : 256 // 2 + centre_size // 2,
+        256 // 2 - centre_size // 2 : 256 // 2 + centre_size // 2,
+        :3,
+    ]
+    corner_brightness = float(corners.mean())
+    centre_brightness = float(centre.mean())
     assert corner_brightness < centre_brightness, (
-        f"Corners ({corner_brightness:.1f}) not darker than centre ({centre_brightness:.1f})"
+        f"Illumination corners ({corner_brightness:.1f}) not darker than "
+        f"centre ({centre_brightness:.1f})"
     )
 
 
