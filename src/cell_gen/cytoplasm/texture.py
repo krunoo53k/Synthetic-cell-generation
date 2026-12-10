@@ -18,6 +18,18 @@ __all__: list[str] = ["apply_ground_glass_texture"]
 # Amplitude: 10-15% RGB variation from base colour
 _GROUND_GLASS_AMP_MIN: Final[float] = 0.10
 _GROUND_GLASS_AMP_MAX: Final[float] = 0.15
+# The fractal noise is standardised (zero mean, unit sigma) before use.
+# Min-max normalisation lets a few extreme samples stretch the range and
+# compresses the visible mottling into a few levels; with sigma scaling
+# the offset distribution has a well-defined contrast. SIGMA_FRACTION is
+# calibrated so the 1-sigma pixel variation lands inside the SPEC §4.2
+# band ("10-15% RGB variation from base colour", uniform fine
+# granularity): 0.70 x amplitude x 255 = 17.9-26.8 levels, which is
+# 9.9-14.8% of the monocyte cytoplasm base (~181). Offsets are zero-mean,
+# so the texture adds no brightness shift to the cytoplasm.
+_GROUND_GLASS_SIGMA_FRACTION: Final[float] = 0.70
+# Clip the standardised noise at +/- this many sigma to bound outliers.
+_GROUND_GLASS_CLIP_SIGMAS: Final[float] = 2.5
 
 # Per-type noise frequency in "periods per image dimension"
 _GROUND_GLASS_PARAMS: Final[dict[WBCType, float]] = {
@@ -86,27 +98,39 @@ def apply_ground_glass_texture(
         )
     )
 
-    # Normalise to [0, 1]
-    perlin_min = float(np.min(perlin_noise))  # pyright: ignore[reportUnknownArgumentType]  # numpy min on unknown-typed array
-    perlin_max = float(np.max(perlin_noise))  # pyright: ignore[reportUnknownArgumentType]  # numpy max on unknown-typed array
-    if perlin_max > perlin_min:
-        perlin_noise = (perlin_noise - perlin_min) / (perlin_max - perlin_min)  # pyright: ignore[reportOperatorIssue]  # numpy arithmetic on unknown-typed array
+    # Standardise the noise (zero mean, unit sigma). Min-max
+    # normalisation stretches the range by a few extreme samples and
+    # leaves the typical pixel variation far below the SPEC amplitude.
+    noise_mean = float(np.mean(perlin_noise))  # pyright: ignore[reportUnknownArgumentType]  # numpy mean on unknown-typed array
+    noise_std = float(np.std(perlin_noise))  # pyright: ignore[reportUnknownArgumentType]  # numpy std on unknown-typed array
+    if noise_std > 1e-9:
+        standardised: npt.NDArray[np.float64] = (  # pyright: ignore[reportOperatorIssue]
+            ((perlin_noise - noise_mean) / noise_std).astype(np.float64)  # pyright: ignore[reportUnknownArgumentType]  # numpy arithmetic on unknown-typed array
+        )
     else:
-        perlin_noise = np.zeros_like(perlin_noise)  # pyright: ignore[reportUnknownArgumentType]  # numpy zeros_like on unknown-typed array
+        standardised = np.zeros_like(perlin_noise, dtype=np.float64)
 
-    # Amplitude: 10-15% variation
-    amp = 0.12  # mid-range of 10-15%
-    noise_amp = amp * 255.0
+    # Amplitude: 10-15% RGB variation from base colour (SPEC §4.2).
+    # The standardised noise is scaled so that its 1-sigma variation
+    # equals SIGMA_FRACTION of the amplitude, clipped at CLIP_SIGMAS.
+    amp = float(rng.uniform(_GROUND_GLASS_AMP_MIN, _GROUND_GLASS_AMP_MAX))
+    sigma_levels = amp * 255.0 * _GROUND_GLASS_SIGMA_FRACTION
+    standardised = np.clip(  # pyright: ignore[reportUnknownArgumentType]  # numpy clip on unknown-typed array
+        standardised,
+        -_GROUND_GLASS_CLIP_SIGMAS,
+        _GROUND_GLASS_CLIP_SIGMAS,
+    )
+    offsets = standardised * sigma_levels  # pyright: ignore[reportOperatorIssue]  # numpy arithmetic on unknown-typed array
 
     # Vectorized application to masked pixels only (pyright: ignore[reportUnknownArgumentType])
     mask_coords = np.argwhere(mask)
     if len(mask_coords) > 0:
-        offsets = perlin_noise[mask_coords[:, 0], mask_coords[:, 1]]  # pyright: ignore[reportUnknownVariableType]  # indexing on unknown-typed array
+        pixel_offsets = offsets[mask_coords[:, 0], mask_coords[:, 1]]  # pyright: ignore[reportUnknownVariableType]  # indexing on unknown-typed array
         for c in range(3):
             channel = result[mask_coords[:, 0], mask_coords[:, 1], c].astype(  # pyright: ignore[reportUnknownMemberType]  # indexing on unknown-typed array
                 np.float64
             )
-            new_val = channel + offsets * noise_amp  # pyright: ignore[reportOperatorIssue]  # numpy arithmetic on unknown-typed array
+            new_val = channel + pixel_offsets  # pyright: ignore[reportOperatorIssue]  # numpy arithmetic on unknown-typed array
             clipped: npt.NDArray[np.float64] = np.clip(  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]  # numpy clip on unknown-typed array
                 np.round(new_val.astype(np.float64)),
                 0,

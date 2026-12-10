@@ -18,6 +18,10 @@ from cell_gen.config import (
     MONOCYTE_PSEUDOPOD_AMPLITUDE_MIN,
     MONOCYTE_PSEUDOPOD_COUNT_MAX,
     MONOCYTE_PSEUDOPOD_COUNT_MIN,
+    MONOCYTE_PSEUDOPOD_MAX_CONTRIBUTION,
+    MONOCYTE_PSEUDOPOD_SKIRT_RATIO,
+    MONOCYTE_PSEUDOPOD_SKIRT_WIDTH_FACTOR,
+    MONOCYTE_PSEUDOPOD_TAPER_RATIO,
     MONOCYTE_PSEUDOPOD_WIDTH_RAD_MAX,
     MONOCYTE_PSEUDOPOD_WIDTH_RAD_MIN,
     NOISE_AMP,
@@ -86,6 +90,13 @@ def _compute_perturbation(
 ) -> npt.NDArray[np.float64]:
     """Compute the perturbation function for a given cell type.
 
+    Monocyte perturbation harmonics get a random angular phase offset:
+    SPEC §2 fixes the harmonic amplitudes but not their orientation, and
+    a fixed phase produces an axis-aligned, rotationally symmetric
+    "starfish" outline. Real monocytes point their irregularities in
+    random directions. Other cell types keep phase 0 and consume no RNG,
+    so their outputs are bit-identical to before.
+
     Args:
         wbc_type: Type of white blood cell.
         theta: Array of angle values.
@@ -96,12 +107,15 @@ def _compute_perturbation(
     """
     perturbation: npt.NDArray[np.float64] = np.zeros_like(theta)
 
+    phase: float = rng.uniform(0.0, 2.0 * np.pi) if wbc_type == WBCType.MONOCYTE else 0.0
+
     coefficients = PERTURBATION_COEFFICIENTS.get(wbc_type, [])
     for amp, freq, func_type in coefficients:
+        harmonic = freq * (theta + phase)
         if func_type == "sin":
-            perturbation += amp * np.sin(freq * theta)
+            perturbation += amp * np.sin(harmonic)
         else:
-            perturbation += amp * np.cos(freq * theta)
+            perturbation += amp * np.cos(harmonic)
 
     noise_amp = NOISE_AMP.get(wbc_type, 0.02)
     noise = generate_perlin_noise(theta, noise_amp, PERLIN_OCTAVES, PERLIN_PERSISTENCE, rng)
@@ -114,19 +128,32 @@ def _add_monocyte_pseudopodia(
     theta: npt.NDArray[np.float64],
     rng: np.random.Generator,
 ) -> npt.NDArray[np.float64]:
-    """Add subtle pseudopod-like outward projections to the cell boundary.
+    """Add asymmetric, flowing pseudopod projections to the cell boundary.
 
-    Generates 1-3 localized Gaussian bumps on the boundary radius, each
-    centred at a random angle with random amplitude and angular width.
-    The bumps are positive-only and angularly localized so they produce
-    the appearance of small pseudopodia rather than global distortion.
+    Per SPEC §2, monocytes carry 2-4 tapering pseudopodia (length 2-8 um,
+    base width 1-3 um) that give the outline an amoeboid, asymmetric look
+    instead of a symmetric starfish. Each pseudopod is modelled as an
+    angular Gaussian bump with two additions:
+
+    - **Taper**: the trailing half of the bump uses a narrowed angular
+      width (MONOCYTE_PSEUDOPOD_TAPER_RATIO), so the projection falls off
+      steeply on one side and flows out gradually on the other.
+    - **Skirt**: a wide, low bump (MONOCYTE_PSEUDOPOD_SKIRT_RATIO of the
+      amplitude, MONOCYTE_PSEUDOPOD_SKIRT_WIDTH_FACTOR times the width)
+      fused at the same centre, so the pseudopod merges smoothly into the
+      cell body rather than appearing as an isolated spike.
+
+    The summed contribution is clipped at MONOCYTE_PSEUDOPOD_MAX_CONTRIBUTION
+    so overlapping bumps cannot exceed the [0.4R, 2.2R] boundary envelope
+    asserted by the geometry property tests. The contribution is positive
+    only (outward) and angularly localised.
 
     Args:
         theta: Array of angle values (0 to 2*pi).
         rng: Random number generator.
 
     Returns:
-        Addition to the perturbation (same shape as theta).
+        Addition to the perturbation (same shape as theta), in [0, cap].
     """
     n_pseudopods: int = int(
         rng.integers(
@@ -147,10 +174,27 @@ def _add_monocyte_pseudopodia(
             MONOCYTE_PSEUDOPOD_WIDTH_RAD_MAX,
         )
         angle_diff = np.arctan2(np.sin(theta - centre_angle), np.cos(theta - centre_angle))
-        bump = amplitude * np.exp(-0.5 * (angle_diff / width) ** 2)
-        contribution = contribution + bump
 
-    return contribution
+        # Asymmetric profile: full width on the flow side, tapered
+        # (narrower) on the trailing side — SPEC §2 "tapering".
+        effective_width = np.where(
+            angle_diff >= 0.0,
+            width,
+            width * MONOCYTE_PSEUDOPOD_TAPER_RATIO,
+        )
+        bump = amplitude * np.exp(-0.5 * (angle_diff / effective_width) ** 2)
+
+        # Wide, low skirt fusing the pseudopod into the cell body.
+        skirt_width = width * MONOCYTE_PSEUDOPOD_SKIRT_WIDTH_FACTOR
+        skirt = (
+            amplitude
+            * MONOCYTE_PSEUDOPOD_SKIRT_RATIO
+            * np.exp(-0.5 * (angle_diff / skirt_width) ** 2)
+        )
+
+        contribution = contribution + bump + skirt
+
+    return np.minimum(contribution, MONOCYTE_PSEUDOPOD_MAX_CONTRIBUTION)
 
 
 def _add_reactive_lymphocyte_skirt(

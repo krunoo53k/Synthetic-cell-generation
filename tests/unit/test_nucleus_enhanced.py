@@ -9,6 +9,7 @@ from scipy.ndimage import (  # type: ignore[import-not-found]
 )
 from skimage import draw  # type: ignore[reportUnknownMemberType,reportUnknownVariableType]
 
+from cell_gen.composition.single_cell import generate_single_cell
 from cell_gen.nucleus.chromatin import generate_chromatin_texture
 from cell_gen.nucleus.shapes import generate_nucleus_shape
 from cell_gen.types import WBCType
@@ -392,18 +393,40 @@ class TestNucleusShapeMetrics:
             assert 0.25 <= ratio <= 0.40, f"Seed {seed}: N:C ratio {ratio:.3f} not in [0.25, 0.40]"
 
     def test_nc_ratio_monocyte(self) -> None:
-        """Monocyte N:C ratio should be in [0.25, 0.40]."""
-        for seed in range(10):
+        """Monocyte pipeline-level N:C ratio: per-seed [0.25, 0.40], mean >= 0.30.
+
+        Measures the full pipeline via GT masks (return_masks=True,
+        apply_microscopy=False) so the pseudopodia-bearing cell boundary
+        (SPEC §2) and the kidney-bean nucleus (SPEC §3.1) both count. An
+        idealised circular cell mask hides pipeline-level N:C regressions:
+        the pseudopodia grow the cell area ~22%, which the old mask-based
+        test could not see. Per SPEC §3.2 the 1:2 target is ~0.333 and real
+        monocytes average ~0.32, so the mean over the seed set must stay
+        >= 0.30.
+        """
+        seeds = list(range(10000, 10010))
+        ratios: list[float] = []
+        for seed in seeds:
             rng = np.random.default_rng(seed)
-            result = generate_nucleus_shape(
+            _image, nucleus_mask, cytoplasm_mask = generate_single_cell(
                 wbc_type=WBCType.MONOCYTE,
-                cell_radius_px=50.0,
+                image_size=(512, 512),
                 rng=rng,
+                apply_microscopy=False,
+                return_masks=True,
             )
-            cell = _cell_mask(50.0)
-            nuc = _nucleus_mask_from_shape(result)
-            ratio = _compute_nc_ratio(cell, nuc)
-            assert 0.25 <= ratio <= 0.40, f"Seed {seed}: N:C ratio {ratio:.3f} not in [0.25, 0.40]"
+            nucleus_area = float(np.count_nonzero(nucleus_mask))
+            cell_area = nucleus_area + float(np.count_nonzero(cytoplasm_mask))
+            ratios.append(nucleus_area / cell_area)
+
+        for seed, ratio in zip(seeds, ratios, strict=True):
+            assert 0.25 <= ratio <= 0.40, (
+                f"Seed {seed}: pipeline N:C ratio {ratio:.3f} not in [0.25, 0.40]"
+            )
+        mean_ratio = float(np.mean(ratios))
+        assert mean_ratio >= 0.30, (
+            f"Mean pipeline N:C ratio {mean_ratio:.3f} below 0.30 (SPEC §3.2 1:2 target)"
+        )
 
     def test_nc_ratio_lymphocyte_small(self) -> None:
         """Small lymphocyte N:C ratio should be in [0.70, 0.90]."""

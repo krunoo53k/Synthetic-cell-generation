@@ -36,14 +36,35 @@ LYMPHOCYTE_LARGE_PERTURBATION: Final[list[tuple[float, int, str]]] = [
     (0.02, 4, "cos"),
 ]
 
-# Monocyte pseudopodia — subtle outward projections on cell boundary
-# per IMPLEMENTATION_GUIDE Phase 2 (morphology enhancements)
-MONOCYTE_PSEUDOPOD_COUNT_MIN: Final[int] = 1
-MONOCYTE_PSEUDOPOD_COUNT_MAX: Final[int] = 3
-MONOCYTE_PSEUDOPOD_AMPLITUDE_MIN: Final[float] = 0.08
-MONOCYTE_PSEUDOPOD_AMPLITUDE_MAX: Final[float] = 0.18
-MONOCYTE_PSEUDOPOD_WIDTH_RAD_MIN: Final[float] = 0.25
-MONOCYTE_PSEUDOPOD_WIDTH_RAD_MAX: Final[float] = 0.60
+# Monocyte pseudopodia — outward projections on the cell boundary.
+# Per SPEC §2, monocytes carry 2-4 tapering pseudopodia (length 2-8 um,
+# base width 1-3 um). Amplitude is a fraction of the cell radius (monocyte
+# radius = 8 um per SPEC §1), so 0.25-0.55 corresponds to 2-4.4 um
+# protrusions. Width is an angular Gaussian width in radians: SPEC's 1-3 um
+# base maps to ~0.12-0.38 rad at the native 0.25 um/px scale (R = 32 px),
+# so 0.15-0.35 keeps every base inside the SPEC band — and narrower bases
+# inflate the cell area less, keeping the N:C ratio closer to the SPEC §3.2
+# 1:2 target.
+MONOCYTE_PSEUDOPOD_COUNT_MIN: Final[int] = 2
+MONOCYTE_PSEUDOPOD_COUNT_MAX: Final[int] = 4
+MONOCYTE_PSEUDOPOD_AMPLITUDE_MIN: Final[float] = 0.25
+MONOCYTE_PSEUDOPOD_AMPLITUDE_MAX: Final[float] = 0.55
+MONOCYTE_PSEUDOPOD_WIDTH_RAD_MIN: Final[float] = 0.15
+MONOCYTE_PSEUDOPOD_WIDTH_RAD_MAX: Final[float] = 0.35
+# Cap on the summed pseudopod contribution (fraction of cell radius) so
+# overlapping bumps cannot push boundary radial distances beyond the
+# [0.4R, 2.2R] envelope asserted by the geometry property tests.
+MONOCYTE_PSEUDOPOD_MAX_CONTRIBUTION: Final[float] = 0.65
+# Asymmetric "flowing" pseudopod profile (SPEC §2): the leading half of
+# each bump uses the full angular width while the trailing half is
+# narrowed by this ratio, giving tapered, non-symmetric projections
+# instead of rounded lobes.
+MONOCYTE_PSEUDOPOD_TAPER_RATIO: Final[float] = 0.55
+# Wide, low skirt fused to each bump so the pseudopod flows smoothly
+# into the cell body instead of appearing as an isolated spike.
+# Height = SKIRT_RATIO * bump amplitude; width = factor * bump width.
+MONOCYTE_PSEUDOPOD_SKIRT_RATIO: Final[float] = 0.18
+MONOCYTE_PSEUDOPOD_SKIRT_WIDTH_FACTOR: Final[float] = 2.2
 
 # Reactive (large) lymphocyte skirt — mild high-frequency irregularity
 # per IMPLEMENTATION_GUIDE Phase 2 (morphology enhancements)
@@ -155,6 +176,21 @@ MONOCYTE_NUCLEAR_PERTURBATION: Final[list[tuple[float, int, str]]] = [
     (0.15, 5, "sin"),
     (0.10, 7, "sin"),
 ]
+
+# The kidney-bean indentation (SPEC §3.1) and the pseudopod-bearing cell
+# boundary (SPEC §2) both shrink the rendered nucleus/cell area below the
+# nominal nc_ratio: the pseudopodia grow the cell area ~22% (measured
+# 36081 -> 43979 px across seeds 10000-10029) while the kidney-bean
+# indentation (SPEC §3.1) removes part of the nucleus area. Calibrated on
+# the full pipeline (GT masks from return_masks=True, apply_microscopy=False,
+# 512x512, seeds 10000-10029): this factor yields mean N:C 0.315
+# [0.279, 0.381] with 30/30 seeds inside the [0.25, 0.40] band, against
+# the SPEC §3.2 1:2 target (0.333) and the real-monocyte mean (~0.32,
+# docs/reports baseline-vs-dataset). Fresh seeds 20000-20009 agree
+# (mean 0.312). A previous factor of 1.15 was calibrated before the
+# pseudopodia landed and left the pipeline at 0.268 — the unit test only
+# measured an idealised circular cell mask and stayed blind to it.
+MONOCYTE_NUCLEUS_AREA_COMPENSATION: Final[float] = 1.35
 
 # Monocyte indentation parameters — polar-coordinate Gaussian model
 MONOCYTE_INDENT_DEPTH_MIN: Final[float] = 0.18
@@ -345,6 +381,18 @@ VACUOLE_RADIUS_UM: Final[dict[WBCType, tuple[float, float]]] = {
     WBCType.LYMPHOCYTE_LARGE: (0.5, 1.0),
     WBCType.BAND_NEUTROPHIL: (0.5, 1.5),
 }
+
+# Vacuole membrane irregularity — per SPEC §6, vacuoles are irregular,
+# membrane-bound vesicles, not perfect circles. Each vacuole gets a
+# sinusoidal radial wobble of `amplitude` (fraction of the local ellipse
+# radius) at an integer lobe frequency. The INSET factor keeps the
+# wobbled boundary inside the placement ellipse that generate_vacuoles
+# validated against the cytoplasm mask: INSET * (1 + WOBBLE_MAX) <= 1.
+VACUOLE_MEMBRANE_WOBBLE_MIN: Final[float] = 0.08
+VACUOLE_MEMBRANE_WOBBLE_MAX: Final[float] = 0.16
+VACUOLE_MEMBRANE_LOBE_COUNT_MIN: Final[int] = 2
+VACUOLE_MEMBRANE_LOBE_COUNT_MAX: Final[int] = 4
+VACUOLE_MEMBRANE_INSET: Final[float] = 0.85
 
 # ============================================================
 # Microscopy parameters — per SPEC §8
